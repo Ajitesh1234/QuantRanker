@@ -1,0 +1,114 @@
+ticker,sector
+AAPL,Information Technology
+MSFT,Information Technology
+NVDA,Information Technology
+AVGO,Information Technology
+ORCL,Information Technology
+CRM,Information Technology
+ADBE,Information Technology
+AMD,Information Technology
+CSCO,Information Technology
+ACN,Information Technology
+INTC,Information Technology
+QCOM,Information Technology
+TXN,Information Technology
+IBM,Information Technology
+INTU,Information Technology
+AMAT,Information Technology
+MU,Information Technology
+NOW,Information Technology
+ADI,Information Technology
+LRCX,Information Technology
+GOOGL,Communication Services
+META,Communication Services
+NFLX,Communication Services
+DIS,Communication Services
+CMCSA,Communication Services
+T,Communication Services
+VZ,Communication Services
+TMUS,Communication Services
+AMZN,Consumer Discretionary
+TSLA,Consumer Discretionary
+HD,Consumer Discretionary
+MCD,Consumer Discretionary
+NKE,Consumer Discretionary
+LOW,Consumer Discretionary
+SBUX,Consumer Discretionary
+BKNG,Consumer Discretionary
+TJX,Consumer Discretionary
+GM,Consumer Discretionary
+F,Consumer Discretionary
+PG,Consumer Staples
+KO,Consumer Staples
+PEP,Consumer Staples
+COST,Consumer Staples
+WMT,Consumer Staples
+PM,Consumer Staples
+MO,Consumer Staples
+MDLZ,Consumer Staples
+CL,Consumer Staples
+KMB,Consumer Staples
+UNH,Health Care
+JNJ,Health Care
+LLY,Health Care
+ABBV,Health Care
+MRK,Health Care
+PFE,Health Care
+TMO,Health Care
+ABT,Health Care
+DHR,Health Care
+BMY,Health Care
+AMGN,Health Care
+GILD,Health Care
+MDT,Health Care
+CVS,Health Care
+ISRG,Health Care
+JPM,Financials
+BAC,Financials
+WFC,Financials
+GS,Financials
+MS,Financials
+C,Financials
+BLK,Financials
+SCHW,Financials
+AXP,Financials
+USB,Financials
+PNC,Financials
+MET,Financials
+AIG,Financials
+CB,Financials
+SPGI,Financials
+CAT,Industrials
+DE,Industrials
+HON,Industrials
+UPS,Industrials
+UNP,Industrials
+BA,Industrials
+LMT,Industrials
+RTX,Industrials
+GE,Industrials
+MMM,Industrials
+FDX,Industrials
+XOM,Energy
+CVX,Energy
+COP,Energy
+SLB,Energy
+EOG,Energy
+OXY,Energy
+PSX,Energy
+NEE,Utilities
+DUK,Utilities
+SO,Utilities
+D,Utilities
+AEP,Utilities
+LIN,Materials
+SHW,Materials
+APD,Materials
+FCX,Materials
+NEM,Materials
+DOW,Materials
+AMT,Real Estate
+PLD,Real Estate
+EQIX,Real Estate
+SPG,Real Estate
+O,Real Estate

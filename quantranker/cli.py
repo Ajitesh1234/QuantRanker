@@ -1,0 +1,145 @@
+"""Command line interface:  python -m quantranker <command>"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import Config
+
+
+def _cfg(args: argparse.Namespace) -> Config:
+    return Config.from_yaml(args.config)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    from .data import fetch_market_data
+    from .pipeline import run_pipeline, save_results
+    from .report import make_figures, render_summary, update_readme
+
+    cfg = _cfg(args)
+    print(f"[run] downloading/loading prices for universe '{cfg.data.universe}' ...")
+    md = fetch_market_data(cfg.data, refresh=args.refresh)
+    print(f"[run] {len(md.tickers)} tickers, {md.close.index[0].date()} -> {md.close.index[-1].date()}")
+    res = run_pipeline(md, cfg, placebo=args.placebo)
+    out = save_results(res, args.out)
+    make_figures(res, out)
+    print("\n" + render_summary(res.metrics) + f"\n\nSaved to {out}/")
+    if args.update_readme:
+        update_readme(args.readme, out / "metrics.json", out.as_posix())
+        print(f"[run] README results block updated: {args.readme}")
+    return 0
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    """Run the whole pipeline on a synthetic market (no internet, ~20 s)."""
+    from .data import synthetic_market
+    from .pipeline import run_pipeline, save_results
+    from .report import make_figures, render_summary
+
+    cfg = _cfg(args)
+    cfg.cv.n_splits, cfg.cv.min_train_days = 4, 600
+    md = synthetic_market(n_tickers=60, n_days=1800, signal=args.signal, seed=args.seed)
+    res = run_pipeline(md, cfg)
+    out = save_results(res, args.out)
+    make_figures(res, out)
+    print("\n[SYNTHETIC DATA: validates the machinery, says nothing about real markets]\n")
+    print(render_summary(res.metrics) + f"\n\nSaved to {out}/")
+    return 0
+
+
+def cmd_signals(args: argparse.Namespace) -> int:
+    from .data import fetch_market_data
+    from .signals import latest_signals, save_signals
+
+    cfg = _cfg(args)
+    md = fetch_market_data(cfg.data, refresh=args.refresh)
+    df = latest_signals(md, cfg)
+    path = save_signals(df, args.out)
+    if df.attrs.get("age_days", 0) > 5:
+        print(f"[warn] latest signal date is {df.attrs['age_days']} days old: run with --refresh")
+    print(df[df["side"] != ""].groupby("side").head(5).to_string(index=False))
+    print(f"\nSaved {len(df)} rows to {path}")
+    return 0
+
+
+def cmd_alert(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from .alerts import format_message, send_telegram
+
+    df = pd.read_csv(args.signals)
+    text = format_message(df)
+    print(text)
+    if not args.dry_run:
+        send_telegram(text)
+        print("\n[alert] sent.")
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    from .report import update_readme
+
+    update_readme(args.readme, Path(args.results) / "metrics.json", Path(args.results).as_posix())
+    print(f"Updated {args.readme}")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    from .validation import run_validation
+
+    table, _ = run_validation(args.out, seed=args.seed)
+    print("\n" + table)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="quantranker", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def common(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--config", default="config.yaml", help="path to config.yaml")
+
+    sp = sub.add_parser("run", help="download data, run purged walk-forward, write results/")
+    common(sp)
+    sp.add_argument("--out", default="results")
+    sp.add_argument("--refresh", action="store_true", help="ignore the price cache")
+    sp.add_argument("--placebo", action="store_true", help="shuffle training labels: IC must collapse to ~0")
+    sp.add_argument("--update-readme", action="store_true")
+    sp.add_argument("--readme", default="README.md")
+    sp.set_defaults(fn=cmd_run)
+
+    sp = sub.add_parser("demo", help="full pipeline on a synthetic market, offline")
+    common(sp)
+    sp.add_argument("--out", default="results_demo")
+    sp.add_argument("--signal", type=float, default=3.0)
+    sp.add_argument("--seed", type=int, default=1)
+    sp.set_defaults(fn=cmd_demo)
+
+    sp = sub.add_parser("signals", help="score the latest date with a model fit on all history")
+    common(sp)
+    sp.add_argument("--out", default="data/latest_signals.csv")
+    sp.add_argument("--refresh", action="store_true")
+    sp.set_defaults(fn=cmd_signals)
+
+    sp = sub.add_parser("alert", help="send the latest signals to Telegram")
+    sp.add_argument("--signals", default="data/latest_signals.csv")
+    sp.add_argument("--dry-run", action="store_true", help="print the message, do not send")
+    sp.set_defaults(fn=cmd_alert)
+
+    sp = sub.add_parser("report", help="refresh the README results block from results/metrics.json")
+    sp.add_argument("--results", default="results")
+    sp.add_argument("--readme", default="README.md")
+    sp.set_defaults(fn=cmd_report)
+
+    sp = sub.add_parser("validate", help="run the pipeline on synthetic worlds with a known answer")
+    sp.add_argument("--out", default=None)
+    sp.add_argument("--seed", type=int, default=1)
+    sp.set_defaults(fn=cmd_validate)
+    return p
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    sys.exit(args.fn(args))

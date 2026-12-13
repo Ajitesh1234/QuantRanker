@@ -1,0 +1,48 @@
+# QuantRanker configuration. Every value below is the default; edit and re-run.
+# Run:  python -m quantranker run --config config.yaml
+
+data:
+  universe: bundled        # bundled (~100 liquid US large caps) | sp500 (fetched from Wikipedia) | path/to/file.csv
+  start: "2010-01-01"
+  end: null                # null = today
+  benchmark: SPY           # used only for the alpha/beta report
+  min_history_days: 1000   # tickers with fewer valid price days are dropped
+  cache_dir: data/cache
+
+features:
+  sector_neutral: true     # demean every feature inside its sector before ranking
+  exclude: []              # e.g. [vol_20, vol_60, vol_120] for a "no volatility features" ablation
+  min_names_per_date: 30
+
+labels:
+  horizon: 10              # trading days a position is held
+  lag: 1                   # signal at close t, trade at close t+1 (never the same bar)
+  n_grades: 5              # relevance grades for LambdaRank
+  beta_neutral: true       # target = forward return - trailing_beta * market forward return
+  sector_neutral: true
+
+cv:
+  n_splits: 8
+  min_train_days: 756
+
+model:
+  n_estimators: 400
+  learning_rate: 0.03
+  num_leaves: 15
+  min_child_samples: 300
+  subsample: 0.7
+  colsample_bytree: 0.7
+  reg_lambda: 10.0
+  early_stopping_rounds: 50
+  val_frac: 0.15
+  seed: 42
+  n_jobs: 4
+
+backtest:
+  quantile: 0.10           # top/bottom 10% of names on each side
+  weighting: equal         # equal | inv_vol
+  sector_neutral: true
+  beta_neutral: true
+  cost_bps: 10.0           # one-way, per unit of traded notional
+  borrow_bps_annual: 50.0  # charged on the short book
+  gross_per_side: 0.5
