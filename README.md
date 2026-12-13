@@ -58,9 +58,39 @@ streamlit run app.py                      # dashboard
 ## Results
 
 <!-- RESULTS:START -->
-_Not generated yet._ Run `python -m quantranker run --update-readme` and this block is replaced by tables and
-charts computed from **your** run: IC with confidence intervals, decile returns, net-of-cost long-short
-statistics, alpha/beta, and feature importance. Nothing in this section is ever typed by hand.
+_Out-of-sample 2014-01-22 to 2026-11-25 · 113 tickers · 8 purged walk-forward folds · 10-day horizon._
+
+**Signal quality** (daily Spearman rank IC against the raw forward return; t-stat uses non-overlapping samples; CI is a 3x-horizon block bootstrap; the decile spread is market-relative, not beta-adjusted: the alpha column below is the beta-adjusted evidence)
+
+| Signal | Mean IC | 95% CI | t-stat | ICIR | Top-bottom decile (bps) | Monotonicity |
+| :-- | --: | :--: | --: | --: | --: | --: |
+| LightGBM LambdaRank | -0.0048 | [-0.0184, 0.0098] | -0.04 | -0.033 | -21 | -0.60 |
+| LightGBM regression | 0.0004 | [-0.0132, 0.0133] | 0.19 | 0.003 | -30 | -0.03 |
+| Ridge (linear) | -0.0102 | [-0.0265, 0.0055] | -0.86 | -0.061 | -35 | -0.95 |
+| 12-1M momentum | 0.0104 | [-0.0053, 0.0246] | 1.35 | 0.064 | 9 | 0.35 |
+| 1M reversal | 0.0076 | [-0.0039, 0.0203] | 0.79 | 0.053 | -0 | 0.33 |
+
+**Strategy** (beta-neutral long-short, top/bottom decile, net of 10 bps trading cost and 50 bps/yr borrow)
+
+| Strategy | CAGR | Vol | Sharpe [95% CI] | Max DD | Turnover/rebal | Beta | Alpha (ann., t) |
+| :-- | --: | --: | :--: | --: | --: | --: | :--: |
+| LightGBM LambdaRank | -0.7% | 4.7% | -0.13 [-0.6, 0.4] | -16.8% | 58% | 0.08 | -1.9% (-1.5) |
+| LightGBM regression | -1.3% | 4.9% | -0.23 [-0.7, 0.3] | -29.4% | 66% | 0.05 | -2.0% (-1.4) |
+| Ridge (linear) | -0.9% | 5.1% | -0.16 [-0.7, 0.4] | -19.7% | 61% | 0.07 | -1.9% (-1.4) |
+| 12-1M momentum | 1.0% | 6.8% | 0.18 [-0.4, 0.7] | -24.1% | 42% | -0.06 | 2.1% (1.1) |
+| 1M reversal | -3.2% | 4.9% | -0.63 [-1.2, -0.1] | -36.4% | 119% | 0.02 | -3.5% (-2.5) |
+| Equal-weight universe (long only) | 16.0% | 15.3% | 1.05 | -32.8% | - | 1.00 | - |
+| Benchmark index (long only) | 12.9% | 15.1% | 0.88 | -31.1% | - | 1.00 | - |
+
+_Sharpe of the LambdaRank book across all 10 possible rebalance phases: min -0.34 / median -0.15 / max 0.00. A result that depends on the phase is noise._
+
+> **Read this with the caveats below.** Universe = today's large caps (survivorship bias), only 10 bps of linear costs, no market impact. Treat absolute numbers as optimistic; the comparison between rows (same data, same costs) is what carries information.
+
+![Equity curve](results/equity.png)
+
+![Information coefficient](results/ic.png)
+
+<p align="center"><img src="results/deciles.png" width="48%"> <img src="results/importance.png" width="48%"></p>
 <!-- RESULTS:END -->
 
 > The universe is today's large-cap stocks, which builds in **survivorship bias**, and costs are linear.
