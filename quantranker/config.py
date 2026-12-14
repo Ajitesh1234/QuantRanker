@@ -23,6 +23,7 @@ class DataConfig:
 class FeatureConfig:
     sector_neutral: bool = True  # demean each feature within sector before ranking
     exclude: list[str] = field(default_factory=list)  # feature names to drop (ablations)
+    residual_momentum: bool = False  # add beta-adjusted 12-1M / 6-1M momentum (opt-in)
     min_names_per_date: int = 30  # a date needs this many valid names to be usable
 
 
@@ -65,6 +66,7 @@ class BacktestConfig:
     cost_bps: float = 10.0  # one-way, per unit of traded notional
     borrow_bps_annual: float = 50.0  # charged on the short leg
     gross_per_side: float = 0.5  # long book = +0.5, short book = -0.5 (gross 1.0)
+    rank_buffer: float = 0.0  # hysteresis: a held name stays until it leaves the top (q + buffer)
 
 
 @dataclass

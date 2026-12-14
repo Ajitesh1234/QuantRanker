@@ -12,6 +12,7 @@ data:
 features:
   sector_neutral: true     # demean every feature inside its sector before ranking
   exclude: []              # e.g. [vol_20, vol_60, vol_120] for a "no volatility features" ablation
+  residual_momentum: false # add beta-adjusted 12-1M and 6-1M momentum features
   min_names_per_date: 30
 
 labels:
@@ -46,3 +47,4 @@ backtest:
   cost_bps: 10.0           # one-way, per unit of traded notional
   borrow_bps_annual: 50.0  # charged on the short book
   gross_per_side: 0.5
+  rank_buffer: 0.0         # e.g. 0.10: a held name stays until it drops out of the top/bottom 20%

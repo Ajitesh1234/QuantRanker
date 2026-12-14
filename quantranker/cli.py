@@ -86,6 +86,35 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_study(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from .data import fetch_market_data, synthetic_market
+    from .study import render_study, run_study, update_study_readme
+
+    cfg = _cfg(args)
+    if args.synthetic:
+        cfg.cv.n_splits, cfg.cv.min_train_days, cfg.model.n_estimators = 3, 500, 30
+        dev = synthetic_market(n_tickers=40, n_days=1400, signal=2.0, seed=1)
+        hold = synthetic_market(n_tickers=40, n_days=1400, signal=2.0, seed=2)
+    else:
+        if cfg.data.universe != "bundled":
+            raise SystemExit("study needs data.universe: bundled (the holdout is the rest of the S&P 500)")
+        dev = fetch_market_data(cfg.data, refresh=args.refresh)
+        hold = None
+        if not args.no_holdout:
+            hcfg = replace(cfg.data, universe="sp500_holdout", cache_dir=f"{cfg.data.cache_dir}/holdout")
+            print("[study] downloading the holdout universe (S&P 500 minus the bundled names) ...")
+            hold = fetch_market_data(hcfg, refresh=args.refresh)
+            print(f"[study] holdout: {len(hold.tickers)} tickers")
+    study = run_study(dev, hold, cfg, args.out, force_holdout=args.rerun_holdout)
+    print("\n" + render_study(study) + f"\n\nSaved to {args.out}/")
+    if args.update_readme:
+        update_study_readme(args.readme, Path(args.out) / "study.json", Path(args.out).as_posix())
+        print(f"[study] README study block updated: {args.readme}")
+    return 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     from .validation import run_validation
 
@@ -132,6 +161,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--results", default="results")
     sp.add_argument("--readme", default="README.md")
     sp.set_defaults(fn=cmd_report)
+
+    sp = sub.add_parser("study", help="pre-planned 8-trial study with a one-shot holdout confirmation")
+    common(sp)
+    sp.add_argument("--out", default="study")
+    sp.add_argument("--refresh", action="store_true")
+    sp.add_argument("--no-holdout", action="store_true", help="development trials only")
+    sp.add_argument("--rerun-holdout", action="store_true", help="allow a second holdout run (it is one-shot)")
+    sp.add_argument("--synthetic", action="store_true", help="offline smoke test on synthetic markets")
+    sp.add_argument("--update-readme", action="store_true")
+    sp.add_argument("--readme", default="README.md")
+    sp.set_defaults(fn=cmd_study)
 
     sp = sub.add_parser("validate", help="run the pipeline on synthetic worlds with a known answer")
     sp.add_argument("--out", default=None)

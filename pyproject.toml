@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantranker"
-version = "2.0.0"
+version = "2.1.0"
 description = "Leakage-safe cross-sectional stock ranking with LightGBM LambdaRank, purged walk-forward validation and a beta-neutral backtest."
 readme = "README.md"
 requires-python = ">=3.10"

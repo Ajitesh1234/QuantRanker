@@ -11,16 +11,29 @@ from .config import BacktestConfig
 from .metrics import alpha_beta, performance_stats, sharpe_ci
 
 
+def _choose(best_first: list[str], k: int, k_hold: int, held: set[str]) -> list[str]:
+    """Pick ``k`` names, preferring incumbents that are still inside the wider ``k_hold`` zone."""
+    keepers = [t for t in best_first[:k_hold] if t in held][:k]
+    keep_set = set(keepers)
+    fillers = [t for t in best_first if t not in keep_set][: k - len(keepers)]
+    return keepers + fillers
+
+
 def select_weights(
     score: pd.Series,
     sectors: pd.Series,
     beta: pd.Series,
     vol: pd.Series,
     cfg: BacktestConfig,
+    prev: pd.Series | None = None,
 ) -> pd.Series:
     """Portfolio weights for one date. Longs are positive, shorts negative.
 
     * picks the top/bottom ``quantile`` of names (inside each sector if ``sector_neutral``);
+    * with ``rank_buffer > 0`` and previous weights ``prev``, a name already held stays in the
+      book while it remains inside the top/bottom ``quantile + rank_buffer``; vacated slots are
+      filled by the best-ranked newcomers, so every side keeps exactly the same name count and
+      only the turnover changes;
     * equal or inverse-vol weights within each leg, each leg scaled to ``gross_per_side``;
     * if ``beta_neutral``, the leg with the larger beta exposure is scaled down so that
       ``sum(w * beta) == 0`` (scale never goes below 0.5 so the book cannot collapse).
@@ -29,21 +42,27 @@ def select_weights(
     if len(score) < 10:
         return pd.Series(dtype=float)
     q = cfg.quantile
+    if cfg.rank_buffer < 0 or q + cfg.rank_buffer > 0.4:
+        raise ValueError("need rank_buffer >= 0 and quantile + rank_buffer <= 0.4")
+    held_long = set(prev[prev > 0].index) if prev is not None and len(prev) else set()
+    held_short = set(prev[prev < 0].index) if prev is not None and len(prev) else set()
     longs: list[str] = []
     shorts: list[str] = []
+
+    def pick(names: pd.Series) -> None:
+        k = max(1, int(round(q * len(names))))
+        k_hold = max(k, int(round((q + cfg.rank_buffer) * len(names))))
+        ranked = list(names.sort_values(kind="mergesort").index)  # worst ... best
+        shorts.extend(_choose(ranked, k, k_hold, held_short))
+        longs.extend(_choose(ranked[::-1], k, k_hold, held_long))
+
     if cfg.sector_neutral:
         sec = sectors.reindex(score.index)
         for _, names in score.groupby(sec.to_numpy()):
-            if len(names) < 5:
-                continue
-            k = max(1, int(round(q * len(names))))
-            ranked = names.sort_values(kind="mergesort")
-            shorts += list(ranked.index[:k])
-            longs += list(ranked.index[-k:])
+            if len(names) >= 5:
+                pick(names)
     else:
-        k = max(1, int(round(q * len(score))))
-        ranked = score.sort_values(kind="mergesort")
-        shorts, longs = list(ranked.index[:k]), list(ranked.index[-k:])
+        pick(score)
     if not longs or not shorts:
         return pd.Series(dtype=float)
 
@@ -102,7 +121,7 @@ def run_backtest(
     prev = pd.Series(dtype=float)
     for d in dates:
         s = scores.xs(d, level=0)
-        w = select_weights(s, sectors, beta.loc[d], vol.loc[d], cfg)
+        w = select_weights(s, sectors, beta.loc[d], vol.loc[d], cfg, prev)
         if w.empty or d not in fwd.index:
             continue
         r_raw = fwd.loc[d].reindex(w.index)

@@ -84,3 +84,26 @@ def test_features_are_cross_sectional_ranks(market):
     assert X.min().min() >= -0.5 and X.max().max() <= 0.5
     per_date_mean = X.groupby(level=0).mean()
     assert per_date_mean.abs().max().max() < 0.02  # ranks are centred every single day
+
+
+def test_residual_momentum_is_point_in_time_and_opt_in(market):
+    from quantranker.features import EXTRA_FEATURES, raw_features
+
+    cut_date = market.close.index[CUT]
+    a = raw_features(market.close, market.volume)
+    b_md = _perturb_future(market, CUT, seed=5)
+    b = raw_features(b_md.close, b_md.volume)
+    windows = {"resmom_12_1": 231, "resmom_6_1": 105}
+    for name in EXTRA_FEATURES:
+        left, right = a[name].loc[:cut_date], b[name].loc[:cut_date]
+        pd.testing.assert_frame_equal(left, right, check_exact=False, rtol=1e-9, atol=1e-12)
+        warmup = 120 + 21 + windows[name] - 2  # beta window + skipped month + feature window
+        assert a[name].iloc[:warmup].isna().all().all()
+        assert a[name].iloc[-1].notna().all()
+
+    cfg = Config()
+    base = build_panel(market, cfg.features, cfg.labels).X
+    cfg.features.residual_momentum = True
+    plus = build_panel(market, cfg.features, cfg.labels).X
+    assert plus.shape[1] == base.shape[1] + 2 and {"resmom_12_1_cs", "resmom_6_1_cs"} <= set(plus.columns)
+    assert plus.min().min() >= -0.5 and plus.max().max() <= 0.5

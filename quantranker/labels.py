@@ -20,7 +20,7 @@ import pandas as pd
 
 from .config import FeatureConfig, LabelConfig
 from .data import MarketData
-from .features import FEATURE_NAMES, cross_sectional, raw_features, sector_demean, to_long
+from .features import EXTRA_FEATURES, FEATURE_NAMES, cross_sectional, raw_features, sector_demean, to_long
 
 
 def forward_returns(close: pd.DataFrame, horizon: int, lag: int) -> pd.DataFrame:
@@ -77,6 +77,8 @@ class Panel:
 def build_panel(md: MarketData, fcfg: FeatureConfig, lcfg: LabelConfig) -> Panel:
     raw = raw_features(md.close, md.volume)
     names = [n for n in FEATURE_NAMES if n not in fcfg.exclude]
+    if fcfg.residual_momentum:
+        names += [n for n in EXTRA_FEATURES if n not in fcfg.exclude]
     X = cross_sectional(raw, names, md.sectors, fcfg).dropna()
     fwd = forward_returns(md.close, lcfg.horizon, lcfg.lag)
     y = make_targets(fwd, raw["beta_120"], md.sectors, lcfg).reindex(X.index)

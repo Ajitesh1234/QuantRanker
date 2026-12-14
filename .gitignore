@@ -18,3 +18,5 @@ results/oos_scores.*
 results_demo/
 build/
 dist/
+
+study/**/*.parquet

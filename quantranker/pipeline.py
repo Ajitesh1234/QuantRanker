@@ -21,6 +21,7 @@ from .model import RankModel
 
 MODEL_NAME = "lambdarank"
 SIGNALS = [MODEL_NAME, "lgbm_regression", "ridge", "momentum_12_1", "reversal_1m"]
+LEAN_SIGNALS = [MODEL_NAME, "momentum_12_1", "reversal_1m"]  # skips the two extra trained models
 
 
 @dataclass
@@ -46,9 +47,14 @@ def _shuffle_within_date(y: pd.Series, seed: int) -> pd.Series:
 
 
 def walk_forward_scores(
-    panel: Panel, cfg: Config, placebo: bool = False, log: Callable[[str], None] = print
+    panel: Panel,
+    cfg: Config,
+    placebo: bool = False,
+    log: Callable[[str], None] = print,
+    signals: list[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Out-of-sample scores for every signal, plus mean |SHAP| averaged over folds."""
+    signals = signals or SIGNALS
     labeled = panel.labeled
     X, y = panel.X[labeled], panel.y[labeled]
     dates = X.index.get_level_values(0)
@@ -66,13 +72,14 @@ def walk_forward_scores(
             pct = _shuffle_within_date(pct, cfg.model.seed + fold.index)
 
         ranker = RankModel(cfg.model, cfg.purge_days, "lambdarank").fit(Xtr, grade)
-        reg = RankModel(cfg.model, cfg.purge_days, "regression").fit(Xtr, pct)
-        ridge = Ridge(alpha=10.0).fit(Xtr.to_numpy(float), pct.to_numpy(float))
-
         out = pd.DataFrame(index=Xte.index)
         out[MODEL_NAME] = ranker.predict(Xte)
-        out["lgbm_regression"] = reg.predict(Xte)
-        out["ridge"] = ridge.predict(Xte.to_numpy(float))
+        if "lgbm_regression" in signals:
+            reg = RankModel(cfg.model, cfg.purge_days, "regression").fit(Xtr, pct)
+            out["lgbm_regression"] = reg.predict(Xte)
+        if "ridge" in signals:
+            ridge = Ridge(alpha=10.0).fit(Xtr.to_numpy(float), pct.to_numpy(float))
+            out["ridge"] = ridge.predict(Xte.to_numpy(float))
         out["momentum_12_1"] = panel.baselines.loc[Xte.index, "mom_12_1_cs"].to_numpy()
         out["reversal_1m"] = -panel.baselines.loc[Xte.index, "rev_1m_cs"].to_numpy()
         out = out.join(y.loc[Xte.index, ["fwd_ret", "fwd_excess", "fwd_resid"]])
@@ -87,13 +94,27 @@ def walk_forward_scores(
     return pd.concat(parts), (imp / imp.sum()).sort_values(ascending=False)
 
 
-def evaluate(oos: pd.DataFrame, panel: Panel, cfg: Config, md: MarketData | None = None) -> tuple:
+def oos_span(panel: Panel, cfg: Config) -> tuple[pd.Timestamp, pd.Timestamp]:
+    """First and last out-of-sample date a configuration would produce (no model fitting)."""
+    dates = panel.X.index.get_level_values(0)[np.asarray(panel.labeled)].unique()
+    folds = PurgedWalkForward(cfg.cv.n_splits, cfg.cv.min_train_days, cfg.purge_days).split(dates)
+    return folds[0].test_dates[0], folds[-1].test_dates[-1]
+
+
+def evaluate(
+    oos: pd.DataFrame,
+    panel: Panel,
+    cfg: Config,
+    md: MarketData | None = None,
+    signal_names: list[str] | None = None,
+) -> tuple:
     """Compute IC, decile and backtest statistics for every signal."""
+    signal_names = signal_names or SIGNALS
     h = cfg.labels.horizon
     signals: dict[str, dict] = {}
     ic_series: dict[str, pd.Series] = {}
     decile_tables: dict[str, pd.Series] = {}
-    for name in SIGNALS:
+    for name in signal_names:
         ic_raw = daily_rank_ic(oos[name], oos["fwd_ret"])
         ic_neu = daily_rank_ic(oos[name], oos["fwd_resid"])
         dec = decile_returns(oos[name], oos["fwd_excess"])
@@ -111,7 +132,7 @@ def evaluate(oos: pd.DataFrame, panel: Panel, cfg: Config, md: MarketData | None
         b = md.benchmark
         bench_fwd = b.shift(-(cfg.labels.lag + h)) / b.shift(-cfg.labels.lag) - 1.0
     backtests: dict[str, BacktestResult] = {}
-    for name in SIGNALS:
+    for name in signal_names:
         backtests[name] = run_backtest(
             oos[name], panel.fwd, panel.sectors, panel.beta, panel.vol, cfg.backtest, h, bench_fwd
         )
@@ -119,15 +140,31 @@ def evaluate(oos: pd.DataFrame, panel: Panel, cfg: Config, md: MarketData | None
 
 
 def run_pipeline(
-    md: MarketData, cfg: Config, placebo: bool = False, log: Callable[[str], None] = print
+    md: MarketData,
+    cfg: Config,
+    placebo: bool = False,
+    log: Callable[[str], None] = print,
+    lean: bool = False,
+    oos_window: tuple[pd.Timestamp, pd.Timestamp] | None = None,
 ) -> RunResult:
+    """Run the full research pipeline.
+
+    ``lean`` skips the Ridge and regression comparators. ``oos_window`` (first, last date) trims the
+    out-of-sample scores before evaluation so several configurations can be compared on the same dates.
+    """
+    names = LEAN_SIGNALS if lean else SIGNALS
     panel = build_panel(md, cfg.features, cfg.labels)
     log(
         f"[panel] {panel.X.index.get_level_values(1).nunique()} tickers, "
         f"{panel.X.index.get_level_values(0).nunique()} usable days, {panel.X.shape[1]} features"
     )
-    oos, importance = walk_forward_scores(panel, cfg, placebo=placebo, log=log)
-    signals, ic_series, decile_tables, backtests = evaluate(oos, panel, cfg, md)
+    oos, importance = walk_forward_scores(panel, cfg, placebo=placebo, log=log, signals=names)
+    if oos_window is not None:
+        d = oos.index.get_level_values(0)
+        oos = oos[(d >= oos_window[0]) & (d <= oos_window[1])]
+        if oos.empty:
+            raise ValueError("oos_window leaves no out-of-sample data")
+    signals, ic_series, decile_tables, backtests = evaluate(oos, panel, cfg, md, names)
 
     h = cfg.labels.horizon
     ppy = 252 / h

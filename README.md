@@ -97,6 +97,64 @@ _Sharpe of the LambdaRank book across all 10 possible rebalance phases: min -0.3
 > Absolute numbers are optimistic. Read the *differences between rows*, which share data and costs.
 > See [Limitations](#limitations).
 
+## Does it get better? A pre-planned study
+
+<!-- STUDY:START -->
+_8 configurations were declared in advance and all 8 are shown, scored on the same dates (2014-07-30 to 2026-11-10). Selection rule: highest median net Sharpe across all rebalance phases (LambdaRank long-short, after costs). The dispersion below is the price of looking 8 times._
+
+**Development universe** (bundled large caps)
+
+| Trial | Horizon | Buffer | Resid. mom. | IC raw (t) | IC neutral (t) | Gross Sharpe | Net Sharpe | Net Sharpe, phases min / median / max | Alpha t | Turnover |
+| :-- | --: | --: | :-: | --: | --: | --: | --: | :--: | --: | --: |
+| h10-buf0-base | 10d | 0% | no | -0.0060 (-0.3) | 0.0129 (1.8) | 0.19 | -0.15 | -0.41 / -0.18 / -0.03 | -1.2 | 58% |
+| h21-buf0-base | 21d | 0% | no | -0.0158 (-1.4) | 0.0037 (0.0) | 0.10 | -0.19 | -0.28 / -0.07 / 0.08 | -0.3 | 94% |
+| h10-buf10-base | 10d | 10% | no | -0.0060 (-0.3) | 0.0129 (1.8) | 0.32 | 0.08 | -0.35 / -0.22 / 0.08 | -0.5 | 40% |
+| h21-buf10-base | 21d | 10% | no | -0.0158 (-1.4) | 0.0037 (0.0) | 0.16 | -0.08 | -0.23 / -0.08 / 0.18 | -0.0 | 73% |
+| h10-buf0-resmom | 10d | 0% | yes | 0.0020 (0.7) | 0.0069 (1.2) | 0.25 | -0.22 | -0.58 / -0.25 / 0.03 | -1.6 | 75% |
+| h21-buf0-resmom **(selected)** | 21d | 0% | yes | -0.0000 (0.0) | 0.0116 (1.0) | 0.14 | -0.15 | -0.35 / 0.03 / 0.24 | -0.6 | 88% |
+| h10-buf10-resmom | 10d | 10% | yes | 0.0020 (0.7) | 0.0069 (1.2) | 0.18 | -0.14 | -0.46 / -0.14 / 0.07 | -1.5 | 54% |
+| h21-buf10-resmom | 21d | 10% | yes | -0.0000 (0.0) | 0.0116 (1.0) | 0.23 | -0.00 | -0.29 / 0.02 / 0.22 | 0.0 | 67% |
+
+Rough yardstick for luck: with 8 trials the best is expected to reach a Sharpe of about **0.15** by chance (Bailey and Lopez de Prado), and the selected trial's median Sharpe is 0.03, so it does **not** clear that bar. Treat the bar as generous to the model: the trials share data and models (the buffer changes only the portfolio, not the signal), so their spread understates luck. The standard error of a Sharpe over this window is about **0.29**, which is the more honest scale for what differences mean.
+
+**One-shot confirmation** on 377 S&P 500 stocks never used in development (2014-07-30 to 2026-11-10), run once with the selected configuration.
+
+| Configuration | IC raw (t) | IC neutral (t) | Gross Sharpe | Net Sharpe, phases median | Alpha (ann., t) | Beta | Turnover |
+| :-- | --: | --: | --: | --: | :--: | --: | --: |
+| h21-buf0-resmom (selected) | 0.0054 (0.6) | 0.0374 (3.4) | 0.83 | 0.42 | 1.6% (1.3) | 0.05 | 80% |
+| h10-buf0-base (default, control) | 0.0024 (0.4) | 0.0306 (3.6) | 0.83 | 0.44 | 0.8% (0.6) | 0.10 | 60% |
+
+**Verdict: NOT CONFIRMED.** Criterion fixed in advance: holdout net alpha t-stat >= 2.0 AND median net Sharpe across rebalance phases > 0.
+
+_Caveats: the holdout stocks are today's S&P 500 members, so survivorship bias can flatter results there too; it covers the same calendar period as development, so market-wide regimes are shared; the alpha t-stat is plain OLS from the first rebalance phase (the Sharpe criterion uses all phases)._
+
+![Holdout equity curve](study/holdout/equity.png)
+<!-- STUDY:END -->
+
+The first real run showed a very small signal that trading costs consumed. Instead of trying settings until
+something looked good, `python -m quantranker study` runs a protocol that was written down **before** any
+result was seen:
+
+1. **Eight trials, declared in advance:** horizon {10, 21 days} x rank buffer {off, 10%} x residual-momentum
+   features {off, on}. All eight are reported, not only the best. Every trial is scored on the same
+   out-of-sample dates, so a feature with a longer warm-up cannot win by being judged on an easier stretch.
+2. **Development universe:** the bundled 113 large caps. One trial is selected by a fixed rule: highest median
+   net Sharpe across all rebalance phases (ties go to the simpler configuration).
+3. **Holdout:** the selected configuration (plus the default, as a control) is run **once** on S&P 500 stocks
+   that were never used in development (second share classes such as GOOG are dropped). The selection is
+   written to disk first, and a second holdout run is refused unless you force it. No tuning follows.
+4. **Luck yardstick:** with 8 looks, the best Sharpe is expected to be positive by chance. The study prints a
+   rough threshold (Bailey and Lopez de Prado) and the standard error of a Sharpe over the window. The threshold
+   is generous to the model because the trials share data, so the standard error is the more honest scale.
+5. **Verdict rule, fixed in advance:** holdout net alpha t-stat >= 2.0 **and** median net Sharpe across
+   rebalance phases > 0. Anything less is reported as NOT CONFIRMED.
+
+The expected outcome is allowed to be "no": a clean negative result with the full table is still a result.
+The holdout download is large (about 390 tickers; plan for 4 GB+ of RAM and a few minutes). Holdout names are
+today's index members and cover the same calendar period as development, so survivorship bias and shared market
+regimes apply there too: a pass there is encouraging, not proof. The grid itself was chosen after the first
+real run, so the true search space is larger than 8.
+
 ## Trust but verify
 
 Passing these checks does not prove a strategy works. **Failing them proves it is broken.** The same pipeline
@@ -119,7 +177,7 @@ exactly the conditions under which a lazy "buy volatile stocks" model looks like
 
 <p align="center"><img src="docs/validation/ic.png" width="88%"><br><sub>Synthetic data (planted signal). It validates the machinery and says nothing about real markets.</sub></p>
 
-The 53 tests also pin down: purge arithmetic, turnover/cost accounting, beta-neutral weights, sector balance,
+The 70 tests also pin down: purge arithmetic, turnover/cost accounting, beta-neutral weights, sector balance,
 bootstrap behaviour under autocorrelation, and the CLI end to end. CI runs them on Python 3.10, 3.11 and 3.12.
 
 ## How it works
@@ -203,6 +261,8 @@ Everything is in [`config.yaml`](config.yaml) (horizon, folds, model, costs, uni
 ```bash
 python -m quantranker run --placebo          # shuffle training labels: IC must collapse to ~0
 python -m quantranker run --refresh          # ignore the price cache
+python -m quantranker study --update-readme  # the pre-planned 8-trial study + holdout (long; downloads ~390 tickers)
+python -m quantranker study --synthetic      # offline smoke test of the study machinery
 python -m quantranker validate --out docs/validation
 python -m quantranker alert --dry-run        # print the Telegram digest (set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID to send)
 ```
@@ -223,6 +283,7 @@ quantranker/
   metrics.py     IC, bootstrap CIs, deciles, Sharpe, alpha/beta
   backtest.py    neutral long-short portfolio, turnover, costs
   pipeline.py    end-to-end research run
+  study.py       pre-planned multi-trial study, deflation, one-shot holdout
   signals.py     live scoring    alerts.py   Telegram    report.py   figures + README tables
   validation.py  known-answer synthetic worlds
 app.py           Streamlit dashboard

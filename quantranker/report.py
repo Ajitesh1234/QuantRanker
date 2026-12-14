@@ -32,6 +32,7 @@ LABELS = {
     "reversal_1m": "1M reversal",
 }
 README_START, README_END = "<!-- RESULTS:START -->", "<!-- RESULTS:END -->"
+STUDY_START, STUDY_END = "<!-- STUDY:START -->", "<!-- STUDY:END -->"
 
 
 def _style() -> None:
@@ -235,6 +236,17 @@ def render_summary(m: dict) -> str:
         "the comparison between rows (same data, same costs) is what carries information.",
     ]
     return "\n".join(lines)
+
+
+def replace_block(readme: str | Path, start: str, end: str, body: str) -> None:
+    """Replace everything between two marker comments (markers kept) with ``body``."""
+    readme = Path(readme)
+    text = readme.read_text(encoding="utf-8")
+    if start not in text or end not in text:
+        raise ValueError(f"{readme} has no {start} ... {end} block")
+    block = f"{start}\n{body}\n{end}"
+    pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
+    readme.write_text(pattern.sub(lambda _: block, text), encoding="utf-8")
 
 
 def update_readme(readme: str | Path, metrics_path: str | Path, figures_dir_rel: str = "results") -> None:

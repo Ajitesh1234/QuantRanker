@@ -121,3 +121,52 @@ def test_offsets_pick_different_rebalance_dates_and_missing_returns_are_counted(
     res = run_backtest(scores, holey, sectors, beta, vol, cfg, horizon=10)
     assert res.periods["n_missing_ret"].iloc[0] == res.periods["n_long"].iloc[0] + res.periods["n_short"].iloc[0]
     assert res.stats["missing_return_positions"] == res.periods["n_missing_ret"].sum() > 0
+
+
+def _persistent_scores(n_dates=120, n=100, noise=0.35, seed=3):
+    """A slowly-moving 'true' score plus fresh noise each day: realistic churn without a buffer."""
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range("2020-01-01", periods=n_dates)
+    t = [f"T{i:03d}" for i in range(n)]
+    base = rng.standard_normal(n)
+    raw = base + noise * rng.standard_normal((n_dates, n))
+    sectors = pd.Series([f"S{i % 4}" for i in range(n)], index=t)
+    fwd = pd.DataFrame(rng.normal(0.0, 0.03, (n_dates, n)), index=dates, columns=t)
+    beta = pd.DataFrame(1.0, index=dates, columns=t)
+    vol = pd.DataFrame(0.02, index=dates, columns=t)
+    return dates, t, raw, sectors, fwd, beta, vol
+
+
+def test_rank_buffer_cuts_turnover_without_changing_book_size():
+    dates, t, raw, sectors, fwd, beta, vol = _persistent_scores()
+    scores = _flat(dates, t, raw)
+    plain = BacktestConfig(beta_neutral=False, rank_buffer=0.0, cost_bps=0, borrow_bps_annual=0)
+    sticky = BacktestConfig(beta_neutral=False, rank_buffer=0.10, cost_bps=0, borrow_bps_annual=0)
+    a = run_backtest(scores, fwd, sectors, beta, vol, plain, horizon=10).periods
+    b = run_backtest(scores, fwd, sectors, beta, vol, sticky, horizon=10).periods
+    assert b["turnover"].iloc[1:].mean() < 0.8 * a["turnover"].iloc[1:].mean()
+    assert (a["n_long"] == b["n_long"]).all() and (a["n_short"] == b["n_short"]).all()
+
+
+def test_rank_buffer_keeps_a_slightly_slipping_incumbent_but_not_a_collapsed_one():
+    score, sectors, beta, vol = _universe(n=100)
+    cfg = BacktestConfig(beta_neutral=False, sector_neutral=False, quantile=0.10, rank_buffer=0.10)
+    first = select_weights(score, sectors, beta, vol, cfg)
+    longs = list(first[first > 0].index)
+    best = score.loc[longs].idxmax()
+    worst_long = score.loc[longs].idxmin()
+    slipped = score.copy()
+    # worst incumbent falls just below the top-10 cut (still inside the top 20%): must be kept
+    slipped[worst_long] = score.sort_values().iloc[-13]
+    # best incumbent collapses to the middle of the pack: must be dropped
+    slipped[best] = score.median()
+    second = select_weights(slipped, sectors, beta, vol, cfg, prev=first)
+    new_longs = set(second[second > 0].index)
+    assert worst_long in new_longs and best not in new_longs
+    assert len(new_longs) == len(longs)
+
+
+def test_rank_buffer_is_validated():
+    score, sectors, beta, vol = _universe()
+    with pytest.raises(ValueError, match="rank_buffer"):
+        select_weights(score, sectors, beta, vol, BacktestConfig(rank_buffer=0.35))

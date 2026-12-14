@@ -30,6 +30,24 @@ FEATURE_NAMES = [
     "max_ret_21",
     "dollar_vol_60",
 ]
+# opt-in via FeatureConfig.residual_momentum
+EXTRA_FEATURES = ["resmom_12_1", "resmom_6_1"]
+
+
+def residual_momentum(ret: pd.DataFrame, mkt: pd.Series, beta: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Momentum of market-adjusted returns, scaled by their own volatility (Blitz et al. style).
+
+    Daily residual = return - beta * market return, using the beta known at the *previous*
+    close. The most recent 21 days are skipped, and the sum is divided by the window's
+    standard deviation so quiet, steady winners outrank volatile ones.
+    """
+    resid = ret - beta.clip(-0.5, 3.0).shift(1).mul(mkt, axis=0)
+    skipped = resid.shift(21)
+    out: dict[str, pd.DataFrame] = {}
+    for name, window in (("resmom_12_1", 231), ("resmom_6_1", 105)):
+        roll = skipped.rolling(window, min_periods=window)
+        out[name] = roll.sum() / roll.std()
+    return out
 
 
 def raw_features(close: pd.DataFrame, volume: pd.DataFrame) -> dict[str, pd.DataFrame]:
@@ -50,6 +68,7 @@ def raw_features(close: pd.DataFrame, volume: pd.DataFrame) -> dict[str, pd.Data
     var_m = mkt.rolling(120, min_periods=120).var()
     beta = ret.rolling(120, min_periods=120).cov(mkt).div(var_m, axis=0)
     f["beta_120"] = beta
+    f.update(residual_momentum(ret, mkt, beta))
     idio_var = f["vol_120"] ** 2 - beta**2 * var_m.to_numpy()[:, None]
     f["idio_vol_120"] = np.sqrt(idio_var.clip(lower=0.0))
 

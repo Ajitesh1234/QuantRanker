@@ -10,6 +10,7 @@
   "features": {
     "sector_neutral": true,
     "exclude": [],
+    "residual_momentum": false,
     "min_names_per_date": 30
   },
   "labels": {
@@ -43,6 +44,7 @@
     "beta_neutral": true,
     "cost_bps": 10.0,
     "borrow_bps_annual": 50.0,
-    "gross_per_side": 0.5
+    "gross_per_side": 0.5,
+    "rank_buffer": 0.0
   }
 }

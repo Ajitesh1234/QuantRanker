@@ -1,0 +1,50 @@
+{
+  "data": {
+    "universe": "bundled",
+    "start": "2010-01-01",
+    "end": null,
+    "benchmark": "SPY",
+    "min_history_days": 1000,
+    "cache_dir": "data/cache"
+  },
+  "features": {
+    "sector_neutral": true,
+    "exclude": [],
+    "residual_momentum": true,
+    "min_names_per_date": 30
+  },
+  "labels": {
+    "horizon": 21,
+    "lag": 1,
+    "n_grades": 5,
+    "beta_neutral": true,
+    "sector_neutral": true
+  },
+  "cv": {
+    "n_splits": 8,
+    "min_train_days": 756
+  },
+  "model": {
+    "n_estimators": 400,
+    "learning_rate": 0.03,
+    "num_leaves": 15,
+    "min_child_samples": 300,
+    "subsample": 0.7,
+    "colsample_bytree": 0.7,
+    "reg_lambda": 10.0,
+    "early_stopping_rounds": 50,
+    "val_frac": 0.15,
+    "seed": 42,
+    "n_jobs": 4
+  },
+  "backtest": {
+    "quantile": 0.1,
+    "weighting": "equal",
+    "sector_neutral": true,
+    "beta_neutral": true,
+    "cost_bps": 10.0,
+    "borrow_bps_annual": 50.0,
+    "gross_per_side": 0.5,
+    "rank_buffer": 0.0
+  }
+}
