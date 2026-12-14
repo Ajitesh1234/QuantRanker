@@ -30,7 +30,7 @@ import hashlib
 import json
 import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -55,7 +55,6 @@ SETTLED_COLS = [
 ]
 MIN_BOOKS = 50
 T_PASS = 2.0
-MAX_SIGNAL_AGE_DAYS = 1  # a ranking older than this was made after the next close was already known
 MIN_COVERAGE = 0.95  # share of tickers that must have a price on the signal date
 MARKET_CLOSE_UTC_MINUTES = 21 * 60 + 15  # 16:00 New York in winter is 21:00 UTC; plus a margin
 _READ = {"dtype": {"signal_date": str, "ticker": str, "sector": str}, "keep_default_na": False, "na_values": [""]}
@@ -278,8 +277,14 @@ def run_paper(
     now = now or datetime.now(timezone.utc)
     last = md.close.index.max()
     added, skipped = 0, ""
-    if (now.date() - last.date()).days > MAX_SIGNAL_AGE_DAYS:
-        skipped = f"latest price is from {last.date()}, too old to record honestly"
+    entry_day = (last + pd.offsets.BDay(cfg.labels.lag)).date()  # the close the book would be entered at
+    close_offset = timedelta(minutes=MARKET_CLOSE_UTC_MINUTES)
+    entry_close = datetime.combine(entry_day, time(0), tzinfo=timezone.utc) + close_offset
+    if now >= entry_close:
+        skipped = (
+            f"latest price is from {last.date()}, too old to record honestly: the entry close on {entry_day} "
+            "has already happened"
+        )
     elif last.date() == now.date() and now.hour * 60 + now.minute < MARKET_CLOSE_UTC_MINUTES:
         skipped = "the market may still be open, so the last bar may be partial"
     if skipped:

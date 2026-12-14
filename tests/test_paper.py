@@ -188,6 +188,19 @@ def test_pass_verdict_uses_only_the_first_fifty_independent_books():
     assert summarize(st, 10, n)["verdict"].startswith("PASS")  # later losses cannot rewrite the pre-declared test
 
 
+def test_friday_ranking_can_be_recorded_on_the_weekend_or_monday_morning(tmp_path):
+    md = _toy_md()  # last bar is a Friday
+    cfg = _cfg()
+    last = md.close.index[-1]
+    assert last.weekday() == 4
+    sig = _signals(str(last.date()), {"A": 0.5, "B": -0.5})
+    monday_morning = datetime.combine(last.date() + pd.Timedelta(days=3), datetime.min.time(), tzinfo=timezone.utc)
+    s = run_paper(md, cfg, tmp_path, signals=sig, now=monday_morning.replace(hour=9, minute=47))
+    assert s["rows_added_today"] == 2 and s["skipped"] == ""  # Monday's entry close has not happened yet
+    late = monday_morning.replace(hour=22)  # entry close is known: recording now would be dishonest
+    assert "too old" in run_paper(md, cfg, tmp_path / "x", signals=sig, now=late)["skipped"]
+
+
 def test_guards_refuse_partial_stale_and_intraday_data(tmp_path):
     md = _toy_md()
     cfg = _cfg()
