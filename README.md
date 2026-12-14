@@ -155,6 +155,107 @@ today's index members and cover the same calendar period as development, so surv
 regimes apply there too: a pass there is encouraging, not proof. The grid itself was chosen after the first
 real run, so the true search space is larger than 8.
 
+## Stress tests: crises and regimes
+
+<!-- STRESS:START -->
+_Scores are out-of-sample (each period was scored by a model trained on earlier data only), though the design choices were made knowing this history. Resolution is one 10-day rebalance period, so a shock shorter than that is averaged into its period. A period belongs to an episode by its signal date; its holding window then runs about two weeks past the date shown, so the first and last days of an episode are only partly covered. Episodes hold few periods, so read each row as an anecdote, not a statistic. IC is the mean of the daily rank IC inside the window, so it samples more dates than the return columns. The episode list was fixed in code before any result was seen; episodes the out-of-sample window does not cover are listed, not hidden._
+
+**LightGBM LambdaRank: named episodes**
+
+| Episode | Window | Periods | Strategy | Universe | Worst period | Max DD | Hit rate | IC |
+| :-- | :-- | --: | --: | --: | --: | --: | --: | --: |
+| China devaluation sell-off | 2015-08-17 to 2015-10-02 | 3 | -0.9% | 8.7% | -1.9% | -1.9% | 33% | 0.060 |
+| Oil / China sell-off | 2016-01-04 to 2016-02-11 | 2 | -0.8% | 3.1% | -0.5% | -0.8% | 0% | 0.151 |
+| Volmageddon | 2018-01-26 to 2018-04-02 | 4 | -0.0% | 2.3% | -0.4% | -0.8% | 50% | 0.009 |
+| Q4 2018 sell-off | 2018-10-01 to 2018-12-24 | 6 | -5.0% | -3.3% | -2.3% | -5.0% | 17% | -0.051 |
+| COVID crash | 2020-02-19 to 2020-03-23 | 3 | -2.9% | -26.7% | -3.1% | -5.0% | 33% | 0.022 |
+| COVID rebound | 2020-03-24 to 2020-06-08 | 5 | -1.7% | 27.7% | -1.9% | -3.6% | 20% | 0.039 |
+| Vaccine rotation | 2020-11-02 to 2021-02-26 | 8 | -8.0% | 15.8% | -2.9% | -8.0% | 25% | -0.078 |
+| 2022 bear market | 2022-01-03 to 2022-10-12 | 19 | -1.4% | -17.1% | -2.2% | -5.7% | 42% | 0.026 |
+| Bank crisis | 2023-03-08 to 2023-04-28 | 4 | 2.6% | 3.3% | -0.2% | -0.2% | 75% | 0.083 |
+| Tariff shock | 2025-04-02 to 2025-05-30 | 4 | -0.8% | 8.2% | -0.5% | -0.8% | 0% | -0.180 |
+
+**LightGBM LambdaRank: by market direction**
+
+| Market condition | Periods | Mean universe return | Mean strategy return | Hit rate | Worst period |
+| :-- | --: | --: | --: | --: | --: |
+| Market's worst 10% of periods | 33 | -5.05% | -0.44% | 36% | -3.1% |
+| Market down (all) | 108 | -2.27% | -0.17% | 42% | -3.1% |
+| Market up (all) | 216 | 2.09% | 0.05% | 56% | -2.6% |
+| Market's best 10% of periods | 33 | 5.34% | 0.20% | 58% | -2.6% |
+| All periods | 324 | 0.64% | -0.02% | 51% | -3.1% |
+
+**LightGBM LambdaRank: by volatility regime** (trailing 60-day realised volatility of the universe)
+
+| Regime | Periods | Mean universe return | Mean strategy return | Sharpe | Hit rate |
+| :-- | --: | --: | --: | --: | --: |
+| Calm (vol < 15%) | 219 | 0.52% | 0.01% | 0.03 | 55% |
+| Normal (15-25%) | 84 | 0.46% | -0.12% | -0.56 | 43% |
+| Stressed (vol > 25%) | 21 | 2.65% | 0.04% | 0.18 | 43% |
+
+**12-1M momentum: named episodes**
+
+| Episode | Window | Periods | Strategy | Universe | Worst period | Max DD | Hit rate | IC |
+| :-- | :-- | --: | --: | --: | --: | --: | --: | --: |
+| China devaluation sell-off | 2015-08-17 to 2015-10-02 | 3 | -3.9% | 8.7% | -3.4% | -3.9% | 33% | -0.006 |
+| Oil / China sell-off | 2016-01-04 to 2016-02-11 | 2 | -4.0% | 3.1% | -3.6% | -4.0% | 0% | -0.100 |
+| Volmageddon | 2018-01-26 to 2018-04-02 | 4 | 1.7% | 2.3% | -1.3% | -1.3% | 75% | 0.073 |
+| Q4 2018 sell-off | 2018-10-01 to 2018-12-24 | 6 | 1.0% | -3.3% | -1.1% | -1.1% | 33% | -0.045 |
+| COVID crash | 2020-02-19 to 2020-03-23 | 3 | 6.2% | -26.7% | 0.8% | 0.0% | 100% | 0.065 |
+| COVID rebound | 2020-03-24 to 2020-06-08 | 5 | -0.7% | 27.7% | -2.5% | -4.7% | 40% | -0.018 |
+| Vaccine rotation | 2020-11-02 to 2021-02-26 | 8 | -7.9% | 15.8% | -4.1% | -7.9% | 38% | -0.095 |
+| 2022 bear market | 2022-01-03 to 2022-10-12 | 19 | -1.7% | -17.1% | -2.9% | -7.4% | 42% | -0.006 |
+| Bank crisis | 2023-03-08 to 2023-04-28 | 4 | 0.8% | 3.3% | -1.3% | -1.3% | 75% | 0.088 |
+| Tariff shock | 2025-04-02 to 2025-05-30 | 4 | 0.5% | 8.2% | -0.9% | -0.9% | 75% | 0.015 |
+
+**1M reversal: named episodes**
+
+| Episode | Window | Periods | Strategy | Universe | Worst period | Max DD | Hit rate | IC |
+| :-- | :-- | --: | --: | --: | --: | --: | --: | --: |
+| China devaluation sell-off | 2015-08-17 to 2015-10-02 | 3 | 0.7% | 8.7% | -1.1% | -1.1% | 67% | 0.061 |
+| Oil / China sell-off | 2016-01-04 to 2016-02-11 | 2 | -2.0% | 3.1% | -1.8% | -2.0% | 0% | -0.075 |
+| Volmageddon | 2018-01-26 to 2018-04-02 | 4 | -1.7% | 2.3% | -1.1% | -2.3% | 25% | -0.030 |
+| Q4 2018 sell-off | 2018-10-01 to 2018-12-24 | 6 | -0.2% | -3.3% | -1.4% | -1.6% | 50% | 0.009 |
+| COVID crash | 2020-02-19 to 2020-03-23 | 3 | -0.9% | -26.7% | -1.1% | -1.1% | 33% | 0.023 |
+| COVID rebound | 2020-03-24 to 2020-06-08 | 5 | 1.2% | 27.7% | -1.1% | -1.1% | 80% | 0.041 |
+| Vaccine rotation | 2020-11-02 to 2021-02-26 | 8 | -2.9% | 15.8% | -1.3% | -4.2% | 38% | -0.028 |
+| 2022 bear market | 2022-01-03 to 2022-10-12 | 19 | -0.8% | -17.1% | -1.7% | -3.2% | 42% | 0.001 |
+| Bank crisis | 2023-03-08 to 2023-04-28 | 4 | -2.8% | 3.3% | -1.6% | -2.8% | 0% | -0.026 |
+| Tariff shock | 2025-04-02 to 2025-05-30 | 4 | -3.8% | 8.2% | -1.9% | -3.8% | 0% | -0.010 |
+
+_Volatility-regime Sharpes rest on few, clustered periods (the stressed bucket is dominated by a handful of episodes), so treat them as rough._
+
+![Stress episodes](stress/stress.png)
+<!-- STRESS:END -->
+
+An average Sharpe says little about the weeks that matter. `stress` re-reads the same out-of-sample run
+through a fixed list of named crises (the list lives in [`stress.py`](quantranker/stress.py); episodes the test
+window does not cover are listed, not hidden), the market's worst and best 10% of periods, and three volatility
+regimes. Scores are out-of-sample, so no period was scored by a model that had seen it, although the design
+choices were made knowing this history. Resolution is one 10-day rebalance period, a period belongs to an
+episode by its signal date (its holding window runs about two weeks past it), and an episode holds only a few
+periods, so read each row as an anecdote rather than a statistic.
+
+## Live paper trading: the test a backtest cannot easily fake
+
+Every weekday after the US close a GitHub Action ([`paper.yml`](.github/workflows/paper.yml)) trains on the
+data that exists that day, ranks the universe, and appends the **whole ranking** to
+[`paper/ledger.csv`](paper/ledger.csv). Ten trading days after entry the book is settled against real prices
+into [`paper/settled.csv`](paper/settled.csv), and a settled book is never rewritten, even if a data vendor
+restates prices. [`paper/SUMMARY.md`](paper/SUMMARY.md) reports the running record.
+
+- **What it gives you:** each ranking is committed before its outcome exists, and the git history and Actions
+  log show when. That is strong evidence against fitting after the fact. It is not cryptographic proof.
+- **What it does not remove:** the universe is the fixed bundled list, so a stock delisted in future has no exit
+  price (counted and shown in the summary, booked at 0%). Costs are 10 bps per side plus 50 bps/yr borrow, charged
+  on a full entry and exit for every book; spread and impact are not modelled.
+- **Success criterion, fixed in advance:** on the first 50 independent (non-overlapping) books, about two years,
+  mean net return per book above zero with t >= 2, evaluated once. The test has low power (a real annual Sharpe of
+  0.5 passes about one time in ten), so a failure means "not shown", not "disproved". Until then the summary says
+  "too early" and means it.
+- **Safeguards:** the run refuses to record a partial universe, a stale price, or an intraday bar, and books made
+  under a different configuration are excluded from the verdict.
+
 ## Trust but verify
 
 Passing these checks does not prove a strategy works. **Failing them proves it is broken.** The same pipeline
@@ -177,7 +278,7 @@ exactly the conditions under which a lazy "buy volatile stocks" model looks like
 
 <p align="center"><img src="docs/validation/ic.png" width="88%"><br><sub>Synthetic data (planted signal). It validates the machinery and says nothing about real markets.</sub></p>
 
-The 70 tests also pin down: purge arithmetic, turnover/cost accounting, beta-neutral weights, sector balance,
+The 88 tests also pin down: purge arithmetic, turnover/cost accounting, beta-neutral weights, sector balance,
 bootstrap behaviour under autocorrelation, and the CLI end to end. CI runs them on Python 3.10, 3.11 and 3.12.
 
 ## How it works
@@ -263,6 +364,9 @@ python -m quantranker run --placebo          # shuffle training labels: IC must 
 python -m quantranker run --refresh          # ignore the price cache
 python -m quantranker study --update-readme  # the pre-planned 8-trial study + holdout (long; downloads ~390 tickers)
 python -m quantranker study --synthetic      # offline smoke test of the study machinery
+python -m quantranker study --readme-only    # re-render the README study block from study/study.json
+python -m quantranker stress --update-readme # crisis episodes, tail periods, volatility regimes
+python -m quantranker paper --refresh        # record today's ranking in paper/ledger.csv and settle due books
 python -m quantranker validate --out docs/validation
 python -m quantranker alert --dry-run        # print the Telegram digest (set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID to send)
 ```
@@ -284,6 +388,8 @@ quantranker/
   backtest.py    neutral long-short portfolio, turnover, costs
   pipeline.py    end-to-end research run
   study.py       pre-planned multi-trial study, deflation, one-shot holdout
+  stress.py      crisis episodes, tail periods and volatility regimes
+  paper.py       append-only live paper-trading ledger and settlement
   signals.py     live scoring    alerts.py   Telegram    report.py   figures + README tables
   validation.py  known-answer synthetic worlds
 app.py           Streamlit dashboard
@@ -295,7 +401,7 @@ tests/           lookahead, purge, metrics, backtest, model, pipeline, CLI
 - Point-in-time fundamentals from SEC filings (using filing dates, not period-end dates)
 - Point-in-time index membership to remove survivorship bias
 - Market-impact cost model and capacity analysis
-- Longer/shorter horizons and a multi-horizon ensemble
+- A multi-horizon ensemble (single 10- and 21-day horizons are already tested in the study)
 
 Contributions are welcome. Run `make test lint` before opening a pull request.
 
