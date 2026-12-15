@@ -4,6 +4,6 @@ Every trading day the model ranks the universe using only data available that da
 
 **Success criterion, fixed in advance:** on the first 50 independent books (about two years), mean net return per book > 0 with t >= 2, evaluated once. The test has low power, so a failure means "not shown", not "disproved". Anything earlier is noise.
 
-- Days recorded: **1** · books settled: **0** · independent (non-overlapping) books: **0**
+- Days recorded: **2** · books settled: **0** · independent (non-overlapping) books: **0**
 
 **Status: no settled books yet.**
