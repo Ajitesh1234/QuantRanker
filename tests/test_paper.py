@@ -70,6 +70,11 @@ def test_settle_arithmetic_and_timing(tmp_path):
     borrow = 0.5 * (252.0 * 100) / 1e4 * 2 / 252
     assert s["net"] == pytest.approx(s["gross"] - cost - borrow)
     assert s["market"] == pytest.approx((ret_a + ret_b + 0.0) / 3)
+    # variants: with 3 names, top 10% -> 1 name (A); top/bottom 20% -> 1 name each (A long, C short here by score)
+    assert s["lo_net"] == pytest.approx(ret_a - 2 * 10 / 1e4)
+    assert s["lo_excess"] == pytest.approx(s["lo_net"] - s["market"])
+    q_gross = 0.5 * ret_a - 0.5 * 0.0
+    assert s["q_net"] == pytest.approx(q_gross - 2 * 10 / 1e4 - 0.5 * (252.0 * 100) / 1e4 * 2 / 252)
     # a book whose exit price does not exist yet is not settled
     late = _signals(str(idx[4].date()), {"A": 0.5, "B": -0.5, "C": 0.0}).rename(columns={"date": "signal_date"})
     assert settle(late, close, cfg).empty
@@ -78,14 +83,14 @@ def test_settle_arithmetic_and_timing(tmp_path):
 def test_non_overlapping_and_verdict_thresholds():
     st = pd.DataFrame(
         {"pos": range(100), "net": 0.01, "gross": 0.01, "market": 0.0, "ic": 0.05, "signal_date": "d", "n_missing": 0}
-    )
+    ).assign(lo_net=0.0, lo_excess=0.0, q_net=0.0)
     ind = non_overlapping(st, 10)
     assert len(ind) == 10 and list(ind["pos"].diff().dropna().unique()) == [10]
     s = summarize(st, 10, 100)
     assert s["verdict"].startswith("too early") and s["n_independent"] == 10
     nets = np.r_[np.full(MIN_BOOKS // 2, 0.02), np.full(MIN_BOOKS // 2, 0.01)]
     big = pd.DataFrame({"pos": range(0, MIN_BOOKS * 10, 10), "net": nets}).assign(
-        gross=0.0, market=0.0, ic=0.0, signal_date="d", n_missing=0
+        gross=0.0, market=0.0, ic=0.0, signal_date="d", n_missing=0, lo_net=0.0, lo_excess=0.0, q_net=0.0
     )
     assert summarize(big, 10, 500)["verdict"].startswith("PASS")
     bad = big.assign(net=np.tile([0.01, -0.012], MIN_BOOKS // 2))
@@ -183,7 +188,7 @@ def test_pass_verdict_uses_only_the_first_fifty_independent_books():
     n = MIN_BOOKS + 40
     net = np.r_[np.full(MIN_BOOKS // 2, 0.02), np.full(MIN_BOOKS // 2, 0.01), np.full(40, -0.5)]
     st = pd.DataFrame({"pos": range(0, n * 10, 10), "net": net}).assign(
-        gross=0.0, market=0.0, ic=0.0, signal_date="d", n_missing=0
+        gross=0.0, market=0.0, ic=0.0, signal_date="d", n_missing=0, lo_net=0.0, lo_excess=0.0, q_net=0.0
     )
     assert summarize(st, 10, n)["verdict"].startswith("PASS")  # later losses cannot rewrite the pre-declared test
 

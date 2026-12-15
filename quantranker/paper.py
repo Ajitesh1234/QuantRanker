@@ -52,7 +52,17 @@ SETTLED_COLS = [
     "n_short",
     "n_missing",
     "config_hash",
+    "lo_net",
+    "lo_excess",
+    "q_net",
 ]
+# Variants declared on 2026-12-14, before the first book settled, and never changed afterwards. They are read
+# off the same stored ranking, so they cost nothing extra and cannot be chosen after seeing results. They are
+# informational: the success criterion below stays with the primary book alone (three variants means three
+# looks, so any one of them "winning" would deserve suspicion).
+#   lo_*: long-only, equal weight in the top 10% by score; "excess" is its return minus the equal-weight universe.
+#   q_net: long the top 20%, short the bottom 20%, equal weight, +0.5 / -0.5 per side, no sector or beta scaling.
+VARIANT_FRACTION = {"lo": 0.10, "q": 0.20}
 MIN_BOOKS = 50
 T_PASS = 2.0
 MIN_COVERAGE = 0.95  # share of tickers that must have a price on the signal date
@@ -137,6 +147,14 @@ def settle(ledger: pd.DataFrame, close: pd.DataFrame, cfg: Config, skip: set[str
         gross = float((w * ret.fillna(0.0)).sum())
         cost = 2.0 * float(w.abs().sum()) * bt.cost_bps / 1e4
         borrow = float(-w[w < 0].sum()) * bt.borrow_bps_annual / 1e4 * h / 252
+        px_ret = ret.fillna(0.0)
+        n = len(book)
+        order = book["score"].rank(ascending=False, method="first")
+        k_lo, k_q = max(1, round(n * VARIANT_FRACTION["lo"])), max(1, round(n * VARIANT_FRACTION["q"]))
+        lo_gross = float(px_ret[order <= k_lo].mean())
+        lo_net = lo_gross - 2.0 * bt.cost_bps / 1e4
+        q_gross = 0.5 * float(px_ret[order <= k_q].mean()) - 0.5 * float(px_ret[order > n - k_q].mean())
+        q_net = q_gross - 2.0 * 1.0 * bt.cost_bps / 1e4 - 0.5 * bt.borrow_bps_annual / 1e4 * h / 252
         ok = ret.notna()
         ic = float(book.loc[ok, "score"].corr(ret[ok], method="spearman")) if ok.sum() > 10 else float("nan")
         rows.append(
@@ -153,6 +171,9 @@ def settle(ledger: pd.DataFrame, close: pd.DataFrame, cfg: Config, skip: set[str
                 "n_short": int((w < 0).sum()),
                 "n_missing": missing,
                 "config_hash": str(book["config_hash"].iloc[0]),
+                "lo_net": lo_net,
+                "lo_excess": lo_net - float(ret.mean()),
+                "q_net": q_net,
             }
         )
     return pd.DataFrame(rows, columns=SETTLED_COLS)
@@ -212,6 +233,14 @@ def summarize(settled: pd.DataFrame, horizon: int, n_recorded: int, n_other_conf
         "chain_market": float((1 + ind["market"]).prod() - 1),
         "worst_book": float(settled["net"].min()),
         "n_missing_positions": int(settled["n_missing"].sum()),
+        "variants": {
+            "long_only_top10": {
+                "net_bps": float(ind["lo_net"].mean() * 1e4),
+                "excess_bps": float(ind["lo_excess"].mean() * 1e4),
+                "t_excess": _t(ind["lo_excess"]),
+            },
+            "long_short_quintile": {"net_bps": float(ind["q_net"].mean() * 1e4), "t_net": _t(ind["q_net"])},
+        },
         "verdict": verdict,
     }
 
@@ -246,6 +275,21 @@ def render_summary(s: dict) -> str:
             f"- Compounded over independent books: strategy {s['chain_net']:.2%} vs equal-weight universe "
             f"{s['chain_market']:.2%}",
             f"- Held positions with no exit price (booked at 0%): {s['n_missing_positions']}",
+        ]
+    if s["n_settled"] and s.get("variants"):
+        v = s["variants"]
+        lines += [
+            "",
+            "**Pre-declared variants** (same stored ranking, independent books, informational only; they are not "
+            "the success criterion). Long-only returns include the market, so judge them by *excess* over the "
+            "equal-weight universe.",
+            "",
+            "| Variant | Mean net per book (bps) | Mean excess vs universe (bps) | t |",
+            "| :-- | --: | --: | --: |",
+            f"| Long-only, top 10% | {v['long_only_top10']['net_bps']:.1f} | {v['long_only_top10']['excess_bps']:.1f} "
+            f"| {v['long_only_top10']['t_excess']:.2f} (excess) |",
+            f"| Long-short, top/bottom 20% | {v['long_short_quintile']['net_bps']:.1f} | n/a "
+            f"| {v['long_short_quintile']['t_net']:.2f} (net) |",
         ]
     lines += ["", f"**Status: {s['verdict']}.**"]
     return "\n".join(lines)
