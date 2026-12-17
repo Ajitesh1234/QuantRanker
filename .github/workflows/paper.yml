@@ -4,7 +4,12 @@ name: Paper trading
 # settle books that are due, and commit the result. The commit history is the audit trail.
 on:
   schedule:
-    - cron: "30 23 * * 1-5"
+    # GitHub drops or delays scheduled runs, so the same job is scheduled several times a day. It is safe:
+    # the ledger skips a signal date it already holds, and the run refuses stale or intraday data.
+    - cron: "30 23 * * 1-5"   # after the US close (Mon-Fri)
+    - cron: "45 1 * * 2-6"    # same ranking, retry
+    - cron: "15 6 * * 2-6"    # same ranking, retry (before the US open)
+    - cron: "15 12 * * 2-6"   # last chance before the US open
   workflow_dispatch:
 
 permissions:
