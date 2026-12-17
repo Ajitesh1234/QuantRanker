@@ -6,4 +6,6 @@ Every trading day the model ranks the universe using only data available that da
 
 - Days recorded: **3** · books settled: **0** · independent (non-overlapping) books: **0**
 
+**Ranking quality:** 1 of 3 recorded days had a coarse ranking (fewer distinct score levels than 50% of the names, so many names tie and their order is arbitrary): 2026-12-16. The early-stopped LightGBM can end up with only a few trees. These days stay in the record and in the verdict; they are the shipped model's behaviour.
+
 **Status: no settled books yet.**

@@ -4,5 +4,9 @@
   "n_other_config": 0,
   "horizon_days": 10,
   "n_independent": 0,
-  "verdict": "no settled books yet"
+  "verdict": "no settled books yet",
+  "n_coarse_days": 1,
+  "coarse_dates": [
+    "2026-12-16"
+  ]
 }
