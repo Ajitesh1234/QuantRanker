@@ -291,8 +291,35 @@ def render_summary(s: dict) -> str:
             f"| Long-short, top/bottom 20% | {v['long_short_quintile']['net_bps']:.1f} | n/a "
             f"| {v['long_short_quintile']['t_net']:.2f} (net) |",
         ]
+    if s.get("n_coarse_days"):
+        lines += [
+            "",
+            f"**Ranking quality:** {s['n_coarse_days']} of {s['n_recorded']} recorded days had a coarse ranking "
+            f"(fewer distinct score levels than {COARSE_FRACTION:.0%} of the names, so many names tie and their "
+            f"order is arbitrary): {', '.join(s['coarse_dates'])}. The early-stopped LightGBM can end up with "
+            "only a few trees. These days stay in the record and in the verdict; they are the shipped model's "
+            "behaviour.",
+        ]
     lines += ["", f"**Status: {s['verdict']}.**"]
     return "\n".join(lines)
+
+
+COARSE_FRACTION = 0.5  # a ranking with fewer distinct scores than this share of its names is "coarse"
+
+
+def ranking_quality(ledger: pd.DataFrame) -> pd.DataFrame:
+    """Per signal date: names ranked, distinct score levels, and whether the ranking is coarse.
+
+    A model that early-stopped after a handful of trees produces a few score levels, so most names tie and the
+    order inside a tie (and so which names get picked) is arbitrary. Computed from the ledger, so it is
+    retroactive and cannot be edited separately from the rankings.
+    """
+    if ledger.empty:
+        return pd.DataFrame(columns=["signal_date", "n_names", "distinct_scores", "coarse"])
+    g = ledger.groupby("signal_date")["score"]
+    out = pd.DataFrame({"n_names": g.size(), "distinct_scores": g.nunique()}).reset_index()
+    out["coarse"] = out["distinct_scores"] < COARSE_FRACTION * out["n_names"]
+    return out
 
 
 def check_coverage(md: MarketData, expected_tickers: int | None) -> None:
@@ -353,6 +380,9 @@ def run_paper(
     summary = summarize(
         mine, cfg.labels.horizon, int(ledger["signal_date"].nunique()) if len(ledger) else 0, len(done) - len(mine)
     )
+    quality = ranking_quality(ledger)
+    summary["n_coarse_days"] = int(quality["coarse"].sum()) if len(quality) else 0
+    summary["coarse_dates"] = list(quality.loc[quality["coarse"], "signal_date"]) if len(quality) else []
     (out / "SUMMARY.md").write_text(render_summary(summary) + "\n", encoding="utf-8")
     (out / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
     return summary | {"rows_added_today": added, "skipped": skipped}

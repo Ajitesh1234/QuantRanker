@@ -230,3 +230,16 @@ def test_guards_refuse_partial_stale_and_intraday_data(tmp_path):
     with pytest.raises(RuntimeError, match="expected tickers"):
         check_coverage(md, expected_tickers=100)
     check_coverage(md, expected_tickers=10)
+
+
+def test_ranking_quality_flags_coarse_days_retroactively(tmp_path):
+    from quantranker.paper import ranking_quality
+
+    rows = []
+    for d, scores in (("2026-12-11", list(np.linspace(1, 0, 20))), ("2026-12-16", [0.1] * 12 + [0.2] * 8)):
+        for i, sc in enumerate(scores):
+            rows.append({"signal_date": d, "ticker": f"T{i}", "score": sc})
+    q = ranking_quality(pd.DataFrame(rows)).set_index("signal_date")
+    assert not q.loc["2026-12-11", "coarse"] and q.loc["2026-12-16", "coarse"]
+    assert q.loc["2026-12-16", "distinct_scores"] == 2 and q.loc["2026-12-16", "n_names"] == 20
+    assert ranking_quality(pd.DataFrame()).empty
