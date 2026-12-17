@@ -33,11 +33,14 @@ jobs:
         run: pip install -e .
       - name: Record signals and settle books
         run: python -m quantranker paper --refresh --out paper
+      - name: Record the shadow model (pre-registered, see docs/TRIAL9.md)
+        continue-on-error: true
+        run: python -m quantranker paper --refresh --config config_shadow.yaml --out paper_shadow
       - name: Commit the ledger
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add paper
+          git add paper paper_shadow
           if git diff --cached --quiet; then
             echo "nothing new to commit"
             exit 0

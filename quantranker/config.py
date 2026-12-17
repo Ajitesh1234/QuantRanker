@@ -52,6 +52,7 @@ class ModelConfig:
     colsample_bytree: float = 0.7
     reg_lambda: float = 10.0
     early_stopping_rounds: int = 50
+    fixed_trees: int = 0  # 0 = early stopping (default); > 0 = train exactly this many trees on all rows
     val_frac: float = 0.15
     seed: int = 42
     n_jobs: int = 4

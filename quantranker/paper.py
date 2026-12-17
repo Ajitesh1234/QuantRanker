@@ -71,7 +71,10 @@ _READ = {"dtype": {"signal_date": str, "ticker": str, "sector": str}, "keep_defa
 
 
 def config_hash(cfg: Config) -> str:
-    return hashlib.sha1(json.dumps(cfg.to_dict(), sort_keys=True).encode()).hexdigest()[:10]
+    d = cfg.to_dict()
+    if d["model"].get("fixed_trees") == 0:  # an option added later is ignored at its default, so old hashes hold
+        d["model"].pop("fixed_trees")
+    return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()[:10]
 
 
 def _atomic_write(path: Path, text: str) -> None:

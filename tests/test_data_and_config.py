@@ -62,3 +62,11 @@ def test_market_data_rejects_duplicate_dates():
     dupv = pd.concat([md.volume, md.volume.iloc[[3]]]).sort_index()
     with pytest.raises(ValueError, match="duplicate"):
         MarketData(dup, dupv, md.sectors)
+
+
+def test_shadow_config_differs_from_default_only_in_fixed_trees():
+    from quantranker.config import Config
+
+    base, shadow = Config.from_yaml("config.yaml").to_dict(), Config.from_yaml("config_shadow.yaml").to_dict()
+    diffs = {(s, k) for s in base for k in base[s] if base[s][k] != shadow[s][k]}
+    assert diffs == {("model", "fixed_trees")} and shadow["model"]["fixed_trees"] == 200

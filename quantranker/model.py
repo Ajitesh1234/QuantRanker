@@ -32,6 +32,8 @@ class RankModel:
     def __init__(self, cfg: ModelConfig, purge_days: int, kind: str = "lambdarank") -> None:
         if kind not in {"lambdarank", "regression"}:
             raise ValueError(f"unknown kind {kind!r}")
+        if cfg.fixed_trees < 0:
+            raise ValueError("model.fixed_trees must be >= 0")
         self.cfg, self.purge_days, self.kind = cfg, purge_days, kind
         self.model_: lgb.LGBMModel | None = None
         self.feature_names_: list[str] = []
@@ -40,7 +42,7 @@ class RankModel:
     def _params(self) -> dict:
         c = self.cfg
         return dict(
-            n_estimators=c.n_estimators,
+            n_estimators=c.fixed_trees if c.fixed_trees > 0 else c.n_estimators,
             learning_rate=c.learning_rate,
             num_leaves=c.num_leaves,
             min_child_samples=c.min_child_samples,
@@ -66,7 +68,7 @@ class RankModel:
         udates = dates.unique()
         n_val = max(1, int(len(udates) * self.cfg.val_frac))
         fit_end = len(udates) - n_val - self.purge_days
-        use_val = fit_end >= 50
+        use_val = fit_end >= 50 and self.cfg.fixed_trees <= 0
         if use_val:
             fit_mask = np.asarray(dates < udates[fit_end])
             val_mask = np.asarray(dates >= udates[len(udates) - n_val])

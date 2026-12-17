@@ -45,3 +45,37 @@ def test_validation_window_is_purged_from_fit_window():
     X, grade, _ = _toy(n_dates=300)
     m = RankModel(ModelConfig(n_estimators=20, val_frac=0.2), purge_days=11).fit(X, grade)
     assert m.n_trees >= 1  # ran with validation (300 dates -> fit_end = 300-60-11 = 229 >= 50)
+
+
+def test_fixed_trees_trains_exactly_that_many_and_avoids_coarse_scores(market, small_cfg):
+    from quantranker.labels import build_panel
+    from quantranker.model import RankModel
+
+    cfg = small_cfg
+    panel = build_panel(market, cfg.features, cfg.labels)
+    lab = panel.labeled
+    cfg.model.fixed_trees = 40
+    m = RankModel(cfg.model, cfg.purge_days).fit(panel.X[lab], panel.y.loc[lab, "grade"])
+    assert m.n_trees == 40
+    scores = m.predict(panel.X[lab].iloc[:1000])
+    assert len(set(scores.round(10))) > 500  # a real model has a nearly continuous score, not a few levels
+    cfg.model.fixed_trees = -1
+    import pytest
+
+    with pytest.raises(ValueError):
+        RankModel(cfg.model, cfg.purge_days)
+
+
+def test_config_hash_is_unchanged_for_default_and_differs_for_shadow():
+    import hashlib
+    import json
+
+    from quantranker.config import Config
+    from quantranker.paper import config_hash
+
+    legacy = Config().to_dict()
+    legacy["model"].pop("fixed_trees")
+    assert config_hash(Config()) == hashlib.sha1(json.dumps(legacy, sort_keys=True).encode()).hexdigest()[:10]
+    shadow = Config()
+    shadow.model.fixed_trees = 200
+    assert config_hash(shadow) != config_hash(Config())
