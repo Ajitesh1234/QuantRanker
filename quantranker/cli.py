@@ -20,7 +20,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     cfg = _cfg(args)
     print(f"[run] downloading/loading prices for universe '{cfg.data.universe}' ...")
-    md = fetch_market_data(cfg.data, refresh=args.refresh)
+    md = fetch_market_data(cfg.data, refresh=args.refresh, fundamentals=cfg.features.fundamentals)
     print(f"[run] {len(md.tickers)} tickers, {md.close.index[0].date()} -> {md.close.index[-1].date()}")
     res = run_pipeline(md, cfg, placebo=args.placebo)
     out = save_results(res, args.out)
@@ -54,7 +54,7 @@ def cmd_signals(args: argparse.Namespace) -> int:
     from .signals import latest_signals, save_signals
 
     cfg = _cfg(args)
-    md = fetch_market_data(cfg.data, refresh=args.refresh)
+    md = fetch_market_data(cfg.data, refresh=args.refresh, fundamentals=cfg.features.fundamentals)
     df = latest_signals(md, cfg)
     path = save_signals(df, args.out)
     if df.attrs.get("age_days", 0) > 5:
@@ -129,7 +129,7 @@ def cmd_stress(args: argparse.Namespace) -> int:
         cfg.cv.n_splits, cfg.cv.min_train_days, cfg.model.n_estimators = 3, 500, 30
         md = synthetic_market(n_tickers=40, n_days=1600, signal=2.0, seed=1)
     else:
-        md = fetch_market_data(cfg.data, refresh=args.refresh)
+        md = fetch_market_data(cfg.data, refresh=args.refresh, fundamentals=cfg.features.fundamentals)
     res = run_pipeline(md, cfg, log=print, lean=True)
     result = run_stress(res, md, cfg.labels.horizon, args.out)
     print("\n" + render_stress(result) + f"\n\nSaved to {args.out}/")
@@ -144,7 +144,7 @@ def cmd_paper(args: argparse.Namespace) -> int:
     from .paper import run_paper
 
     cfg = _cfg(args)
-    md = fetch_market_data(cfg.data, refresh=args.refresh)
+    md = fetch_market_data(cfg.data, refresh=args.refresh, fundamentals=cfg.features.fundamentals)
     s = run_paper(md, cfg, args.out, expected_tickers=len(load_universe(cfg.data.universe)))
     print(f"[paper] added {s['rows_added_today']} ledger rows; {s['n_settled']} books settled")
     if s["skipped"]:
@@ -227,11 +227,45 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--refresh", action="store_true", help="re-download prices (always use this in automation)")
     sp.set_defaults(fn=cmd_paper)
 
+    sp = sub.add_parser("fundamentals", help="download SEC EDGAR fundamentals and print coverage / sanity checks")
+    common(sp)
+    sp.add_argument("--refresh", action="store_true", help="re-download prices and filings")
+    sp.add_argument("--ic", action="store_true", help="also print a descriptive single-factor IC table")
+    sp.add_argument("--horizon", type=int, default=21)
+    sp.set_defaults(fn=cmd_fundamentals)
+
     sp = sub.add_parser("validate", help="run the pipeline on synthetic worlds with a known answer")
     sp.add_argument("--out", default=None)
     sp.add_argument("--seed", type=int, default=1)
     sp.set_defaults(fn=cmd_validate)
     return p
+
+
+def cmd_fundamentals(args: argparse.Namespace) -> int:
+    """Download SEC fundamentals for the configured universe and print the checks to read before trusting them."""
+    from .data import fetch_market_data
+    from .edgar import coverage_report, factor_ic_table, history_gaps, spot_check
+
+    cfg = _cfg(args)
+    if args.refresh:  # force a fresh pull of prices and every filing, once
+        from .edgar import attach_fundamentals
+
+        md = attach_fundamentals(
+            fetch_market_data(cfg.data, refresh=True), cfg.data.cache_dir, refresh=True, refresh_facts=True
+        )
+    else:
+        md = fetch_market_data(cfg.data, fundamentals=True)
+    print(f"[fundamentals] {len(md.tickers)} tickers, {md.close.index[0].date()} -> {md.close.index[-1].date()}\n")
+    print(coverage_report(md) + "\n")
+    print(spot_check(md) + "\n")
+    gaps = history_gaps(md)
+    print("Tickers whose earnings history starts 3+ years after their prices (check these):")
+    print("  " + ("\n  ".join(gaps) if gaps else "none") + "\n")
+    if args.ic:
+        t = factor_ic_table(md, horizon=args.horizon)
+        print(f"Single-factor sector-neutral IC, {args.horizon}-day horizon (descriptive; nine features looked at):")
+        print(t.to_string(float_format=lambda x: f"{x:+.4f}"))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:

@@ -25,6 +25,7 @@ class FeatureConfig:
     exclude: list[str] = field(default_factory=list)  # feature names to drop (ablations)
     residual_momentum: bool = False  # add beta-adjusted 12-1M / 6-1M momentum (opt-in)
     min_names_per_date: int = 30  # a date needs this many valid names to be usable
+    fundamentals: bool = False  # add nine SEC-EDGAR accounting features (opt-in; needs SEC_USER_AGENT)
 
 
 @dataclass

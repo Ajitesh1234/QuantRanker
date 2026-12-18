@@ -74,6 +74,8 @@ def config_hash(cfg: Config) -> str:
     d = cfg.to_dict()
     if d["model"].get("fixed_trees") == 0:  # an option added later is ignored at its default, so old hashes hold
         d["model"].pop("fixed_trees")
+    if d["features"].get("fundamentals") is False:  # same rule for the fundamentals switch
+        d["features"].pop("fundamentals")
     return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()[:10]
 
 

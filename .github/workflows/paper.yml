@@ -36,11 +36,22 @@ jobs:
       - name: Record the shadow model (pre-registered, see docs/TRIAL9.md)
         continue-on-error: true
         run: python -m quantranker paper --refresh --config config_shadow.yaml --out paper_shadow
+      - name: Keep downloaded SEC filings between runs
+        uses: actions/cache@v4
+        with:
+          path: data/cache/edgar
+          key: edgar-${{ github.run_id }}
+          restore-keys: edgar-
+      - name: Record the fundamentals model (pre-registered, see docs/STUDY2.md)
+        continue-on-error: true
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python -m quantranker paper --refresh --config config_fund.yaml --out paper_fund
       - name: Commit the ledger
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add paper paper_shadow
+          git add paper paper_shadow paper_fund
           if git diff --cached --quiet; then
             echo "nothing new to commit"
             exit 0

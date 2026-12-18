@@ -20,6 +20,7 @@ import pandas as pd
 
 from .config import FeatureConfig, LabelConfig
 from .data import MarketData
+from .edgar import FUND_FEATURES, fundamental_raw
 from .features import EXTRA_FEATURES, FEATURE_NAMES, cross_sectional, raw_features, sector_demean, to_long
 
 
@@ -79,7 +80,21 @@ def build_panel(md: MarketData, fcfg: FeatureConfig, lcfg: LabelConfig) -> Panel
     names = [n for n in FEATURE_NAMES if n not in fcfg.exclude]
     if fcfg.residual_momentum:
         names += [n for n in EXTRA_FEATURES if n not in fcfg.exclude]
-    X = cross_sectional(raw, names, md.sectors, fcfg).dropna()
+    fund_cols: list[str] = []
+    if fcfg.fundamentals:
+        if md.fundamentals is None:
+            raise ValueError(
+                "features.fundamentals is on but no fundamentals are attached; "
+                "load data with fetch_market_data(..., fundamentals=True)"
+            )
+        raw.update(fundamental_raw(md.fundamentals))
+        fnames = [n for n in FUND_FEATURES if n not in fcfg.exclude]
+        names += fnames
+        fund_cols = [f"{n}_cs" for n in fnames]
+    X = cross_sectional(raw, names, md.sectors, fcfg)
+    if fund_cols:  # no filing yet (or a bank with no gross profit) is a neutral rank, not a dropped row
+        X[fund_cols] = X[fund_cols].fillna(0.0)
+    X = X.dropna()
     fwd = forward_returns(md.close, lcfg.horizon, lcfg.lag)
     y = make_targets(fwd, raw["beta_120"], md.sectors, lcfg).reindex(X.index)
     aux = to_long({"beta": raw["beta_120"], "vol": raw["vol_60"]}).reindex(X.index)

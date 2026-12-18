@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .config import DataConfig
+from .edgar import FundData
 
 
 @dataclass
@@ -23,6 +24,7 @@ class MarketData:
     volume: pd.DataFrame
     sectors: pd.Series
     benchmark: pd.Series | None = None
+    fundamentals: FundData | None = None  # point-in-time accounting data (opt-in, see edgar.py)
 
     def __post_init__(self) -> None:
         if not (self.close.index.is_monotonic_increasing and self.close.index.is_unique):
@@ -41,7 +43,8 @@ class MarketData:
     def truncate(self, end: pd.Timestamp | str) -> MarketData:
         """Return a copy that only contains data up to and including ``end``."""
         bench = self.benchmark.loc[:end] if self.benchmark is not None else None
-        return MarketData(self.close.loc[:end], self.volume.loc[:end], self.sectors, bench)
+        fund = self.fundamentals.truncate(end) if self.fundamentals is not None else None
+        return MarketData(self.close.loc[:end], self.volume.loc[:end], self.sectors, bench, fund)
 
 
 # --------------------------------------------------------------------------------------
@@ -121,8 +124,17 @@ def _download(tickers: list[str], start: str, end: str | None) -> tuple[pd.DataF
     return close.sort_index(), volume.sort_index()
 
 
-def fetch_market_data(cfg: DataConfig, refresh: bool = False) -> MarketData:
-    """Download (or load cached) prices for the configured universe."""
+def fetch_market_data(cfg: DataConfig, refresh: bool = False, fundamentals: bool = False) -> MarketData:
+    """Download (or load cached) prices for the configured universe; optionally attach SEC fundamentals."""
+    md = _fetch_prices(cfg, refresh)
+    if fundamentals:
+        from .edgar import attach_fundamentals
+
+        md = attach_fundamentals(md, cfg.cache_dir, refresh=refresh)
+    return md
+
+
+def _fetch_prices(cfg: DataConfig, refresh: bool = False) -> MarketData:
     uni = load_universe(cfg.universe)
     tickers = sorted(uni["ticker"])
     cpath, vpath, bpath, mpath = _cache_files(cfg)

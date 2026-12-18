@@ -75,6 +75,7 @@ def test_config_hash_is_unchanged_for_default_and_differs_for_shadow():
 
     legacy = Config().to_dict()
     legacy["model"].pop("fixed_trees")
+    legacy["features"].pop("fundamentals")
     assert config_hash(Config()) == hashlib.sha1(json.dumps(legacy, sort_keys=True).encode()).hexdigest()[:10]
     shadow = Config()
     shadow.model.fixed_trees = 200
