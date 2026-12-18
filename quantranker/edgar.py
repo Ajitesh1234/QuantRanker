@@ -66,8 +66,19 @@ FIELDS = [
 ]  # fmt: skip
 FUND_FEATURES = ["ep", "bp", "sp", "gpa", "roe", "accruals", "asset_growth", "earn_chg", "rev_growth"]
 # Companies that moved their registration (new legal entity, new CIK) keep their old filings under the old
-# CIK; the SEC ticker map only points at the new one. Verified from a real run: XOM's history began in 2025.
-EXTRA_CIKS: dict[str, list[int]] = {"XOM": [34088]}
+# CIK; the SEC ticker map only points at the new one. Verified from real runs: XOM's history began in 2025;
+# ABBV/AVGO/BLK/DIS/GOOGL/LIN/MDT started 3+ years after their prices. An entry is either a bare CIK or
+# ``(cik, (name fragments,))``: with fragments, the old CIK is merged only if the SEC's entity name for it
+# contains one of them (upper case), so a mistyped CIK can never mix another company's filings in.
+EXTRA_CIKS: dict[str, list] = {
+    "XOM": [34088],
+    "BLK": [(1364742, ("BLACKROCK",))],  # BlackRock holding-company reorganisation, Oct 2024
+    "DIS": [(1001039, ("DISNEY", "TWDC"))],  # TWDC Holdco 613 became The Walt Disney Co, Mar 2019
+    "GOOGL": [(1288776, ("GOOGLE", "ALPHABET"))],  # Google Inc -> Alphabet holding company, Oct 2015
+    "LIN": [(884905, ("PRAXAIR", "LINDE"))],  # Praxair (PX) merged into Linde plc, Oct 2018
+    "MDT": [(64670, ("MEDTRONIC",))],  # Medtronic Inc -> Medtronic plc (Covidien), Jan 2015
+    "AVGO": [(1649338, ("BROADCOM", "AVAGO")), (1441634, ("AVAGO", "BROADCOM"))],  # Avago -> Broadcom Ltd -> Inc
+}
 SCALE_FACTORS = (1e3, 1e6, 1e-3, 1e-6)
 STALE_DAYS = 550  # a ticker whose newest filing is older than this has stopped reporting
 _EPOCH = np.datetime64("1970-01-01")
@@ -382,9 +393,16 @@ def download_facts(
     if missing:
         print(f"[edgar] no SEC listing for {len(missing)} tickers: {missing[:12]}")
     for n, tk in enumerate(t for t in todo if t in cik):
-        parts = []
-        for c in [cik[tk], *EXTRA_CIKS.get(tk, [])]:
-            parts.append(extract_facts(_get_json(FACTS_URL.format(cik=c), ua, throttle) or {}))
+        parts = [extract_facts(_get_json(FACTS_URL.format(cik=cik[tk]), ua, throttle) or {})]
+        for entry in EXTRA_CIKS.get(tk, []):
+            c, names = (entry, ()) if isinstance(entry, int) else (int(entry[0]), tuple(entry[1]))
+            doc = _get_json(FACTS_URL.format(cik=c), ua, throttle) or {}
+            entity = str(doc.get("entityName", ""))
+            if names and not any(n in entity.upper() for n in names):
+                print(f"[edgar] {tk}: NOT merging CIK {c} (SEC entity is {entity!r}, expected one of {names})")
+                continue
+            print(f"[edgar] {tk}: merged CIK {c} = {entity!r}") if doc else print(f"[edgar] {tk}: CIK {c} empty")
+            parts.append(extract_facts(doc))
         facts = pd.concat(parts, ignore_index=True).drop_duplicates().reset_index(drop=True)
         facts.to_parquet(cache / f"{tk}.parquet")
         out[tk] = facts
@@ -511,7 +529,10 @@ def history_gaps(md, min_gap_years: float = 3.0) -> list[str]:
     return out
 
 
-def spot_check(md, names: tuple[str, ...] = ("AAPL", "MSFT", "JPM", "XOM", "KO")) -> str:
+SPOT_NAMES = ("AAPL", "MSFT", "JPM", "XOM", "KO", "GOOGL", "DIS", "LIN", "MDT", "AVGO", "BLK", "ABBV")
+
+
+def spot_check(md, names: tuple[str, ...] = SPOT_NAMES) -> str:
     """Eyeball table: market cap and trailing earnings for well-known names at a few dates."""
     if md.fundamentals is None:
         return "no fundamentals attached"

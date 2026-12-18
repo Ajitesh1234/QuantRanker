@@ -304,3 +304,35 @@ def test_changed_cik_history_is_merged(monkeypatch, tmp_path):
     monkeypatch.setattr(edgar, "_get_json", fake_get)
     out = edgar.download_facts(["AAA"], tmp_path, refresh=True)
     assert len(calls) == 2 and len(out["AAA"]) >= len(extract_facts(new))
+
+
+def _merge_run(monkeypatch, tmp_path, spec, entity):
+    from quantranker import edgar
+
+    monkeypatch.setenv("SEC_USER_AGENT", "Test Person test@example.com")
+    monkeypatch.setattr(edgar, "EXTRA_CIKS", {"AAA": [spec]})
+    monkeypatch.setattr(edgar, "ticker_to_cik", lambda ua, th: {"AAA": 222})
+    old, new = make_doc(), make_doc(ni_override={(2021, 4): 50})
+    old["entityName"] = entity
+    old["facts"]["us-gaap"].pop("Assets")
+    new["entityName"] = "NEW CO"
+    monkeypatch.setattr(edgar, "_get_json", lambda url, ua, th: old if "0000000111" in url else new)
+    return edgar.download_facts(["AAA"], tmp_path, refresh=True)["AAA"], extract_facts(new), extract_facts(old)
+
+
+def test_extra_cik_with_matching_entity_name_is_merged(monkeypatch, tmp_path, capsys):
+    got, new, old = _merge_run(monkeypatch, tmp_path, (111, ("OLD CO",)), "OLD CO INC")
+    assert len(got) >= len(new) and "merged CIK 111" in capsys.readouterr().out
+
+
+def test_extra_cik_with_wrong_entity_name_is_skipped(monkeypatch, tmp_path, capsys):
+    got, new, old = _merge_run(monkeypatch, tmp_path, (111, ("OLD CO",)), "SOME OTHER COMPANY")
+    assert len(got) == len(new)  # the wrong company's filings must never be mixed in
+    assert "NOT merging CIK 111" in capsys.readouterr().out
+
+
+def test_known_predecessor_ciks_are_declared():
+    from quantranker.edgar import EXTRA_CIKS
+
+    for tk in ("XOM", "BLK", "DIS", "GOOGL", "LIN", "MDT", "AVGO"):
+        assert EXTRA_CIKS.get(tk), tk
