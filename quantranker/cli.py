@@ -244,7 +244,7 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_fundamentals(args: argparse.Namespace) -> int:
     """Download SEC fundamentals for the configured universe and print the checks to read before trusting them."""
     from .data import fetch_market_data
-    from .edgar import coverage_report, factor_ic_table, history_gaps, spot_check
+    from .edgar import coverage_report, factor_ic_table, history_gaps, mcap_gaps, spot_check
 
     cfg = _cfg(args)
     if args.refresh:  # force a fresh pull of prices and every filing, once
@@ -261,6 +261,9 @@ def cmd_fundamentals(args: argparse.Namespace) -> int:
     gaps = history_gaps(md)
     print("Tickers whose earnings history starts 3+ years after their prices (check these):")
     print("  " + ("\n  ".join(gaps) if gaps else "none") + "\n")
+    mg = mcap_gaps(md)
+    print("Tickers with earnings but no market value for over 10% of those days (check these):")
+    print("  " + ("\n  ".join(mg) if mg else "none") + "\n")
     if args.ic:
         t = factor_ic_table(md, horizon=args.horizon)
         print(f"Single-factor sector-neutral IC, {args.horizon}-day horizon (descriptive; nine features looked at):")

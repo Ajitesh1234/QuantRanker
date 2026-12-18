@@ -336,3 +336,102 @@ def test_known_predecessor_ciks_are_declared():
 
     for tk in ("XOM", "BLK", "DIS", "GOOGL", "LIN", "MDT", "AVGO"):
         assert EXTRA_CIKS.get(tk), tk
+
+
+def test_mcap_gaps_lists_names_with_earnings_but_no_market_value():
+    from quantranker.edgar import mcap_gaps
+
+    idx = pd.bdate_range("2020-01-01", periods=100)
+    ni = pd.DataFrame(1.0, index=idx, columns=["OK", "BAD", "NONE"])
+    ni["NONE"] = np.nan  # no earnings at all: not this report's business
+    mcap = pd.DataFrame(5.0, index=idx, columns=["OK", "BAD", "NONE"])
+    mcap.loc[idx[:90], "BAD"] = np.nan
+    md = SimpleNamespace(close=ni.copy(), fundamentals=FundData({"ni_ttm": ni, "mcap": mcap}))
+    out = mcap_gaps(md)
+    assert len(out) == 1 and out[0].startswith("BAD") and "90%" in out[0]
+
+
+def _split_tag(doc, cutoff, new_tag="NetIncomeLossAvailableToCommonStockholdersBasic"):
+    """Move the net-income facts of filings before ``cutoff`` to another tag (ABBV used a different tag until 2016)."""
+    us = doc["facts"]["us-gaap"]
+    old = us["NetIncomeLoss"]["units"]["USD"]
+    us["NetIncomeLoss"]["units"]["USD"] = [e for e in old if e["filed"] >= cutoff]
+    us[new_tag] = {"units": {"USD": [e for e in old if e["filed"] < cutoff]}}
+    return doc
+
+
+def test_net_income_fallback_tag_is_used_for_filings_that_lack_the_main_tag():
+    base = pit_table(extract_facts(make_doc()))
+    t = pit_table(extract_facts(_split_tag(make_doc(), "2020-06-01")))
+    assert t["ni_ttm"].equals(base["ni_ttm"])  # same history as if one tag had been used throughout
+    assert t["ni_ttm"].dropna().index.min() < d("2020-06-01")  # not starting at the tag switch
+
+
+def test_fallback_tag_never_overrides_the_main_tag_in_a_filing():
+    doc = make_doc()
+    doc["facts"]["us-gaap"]["NetIncomeLossAvailableToCommonStockholdersBasic"] = {
+        "units": {"USD": [dict(e, val=e["val"] * 2) for e in doc["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]]}
+    }
+    assert pit_table(extract_facts(doc)).equals(pit_table(extract_facts(make_doc())))
+
+
+def test_cash_flow_fallback_tag_is_used_only_when_the_main_tag_is_absent():
+    base = make_doc()
+    rows = [_entry("2019-01-01", "2019-12-31", 77, "2020-03-01", "10-K")]
+    us = base["facts"]["us-gaap"]
+    us["NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] = {"units": {"USD": rows}}
+    f = extract_facts(base)
+    assert (f[f["role"] == "cfo"]["val"] == 77).all() and len(f[f["role"] == "cfo"]) == 1
+    us["NetCashProvidedByUsedInOperatingActivities"] = {"units": {"USD": [dict(rows[0], val=55)]}}
+    assert extract_facts(base).query("role == 'cfo'")["val"].tolist() == [55]
+
+
+def _eps_doc(eps_vals, shares_rows=None):
+    doc = make_doc()
+    all_ni = doc["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+    ni = [e for e in all_ni if e["end"] == "2020-12-31" and e["start"] == "2020-01-01"]
+    eps = [_entry("2020-01-01", "2020-12-31", v, ni[0]["filed"], "10-K") for v in eps_vals]
+    doc["facts"]["us-gaap"]["EarningsPerShareDiluted"] = {"units": {"USD/shares": eps}}
+    if shares_rows:
+        doc["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"] = {"units": {"shares": shares_rows}}
+    return doc, ni[0]["val"]
+
+
+def test_shares_are_implied_from_net_income_over_eps_when_the_filing_reports_none():
+    doc, ni = _eps_doc([0.5])  # NI for FY2020 is 120
+    f = extract_facts(doc)
+    assert f.query("role == 'shares'")["val"].tolist() == [pytest.approx(ni / 0.5)]
+
+
+def test_implied_shares_skip_filings_with_a_real_count_ambiguous_eps_or_tiny_eps():
+    real = [_entry("2020-01-01", "2020-12-31", 999.0, "2021-03-01", "10-K")]
+    doc, _ = _eps_doc([0.5], shares_rows=real)
+    assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [999.0]
+    assert extract_facts(_eps_doc([0.5, 0.6])[0]).query("role == 'shares'").empty  # classes disagree: ambiguous
+    assert extract_facts(_eps_doc([0.01])[0]).query("role == 'shares'").empty  # rounding makes NI/EPS meaningless
+
+
+def test_basic_and_diluted_share_tag_is_read():
+    """Loss-making and two-class companies report one 'basic and diluted' count (singular 'Share' in the tag name)."""
+    doc = make_doc()
+    rows = [_entry("2020-01-01", "2020-03-31", 77.0, "2020-05-10", "10-Q")]
+    doc["facts"]["us-gaap"]["WeightedAverageNumberOfShareOutstandingBasicAndDiluted"] = {"units": {"shares": rows}}
+    assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [77.0]
+
+
+def test_implied_shares_fill_filings_whose_only_share_rows_are_stale_comparatives():
+    """A filing carrying only a stale old-tag comparative has no usable count and must not block the fallback."""
+    stale = [_entry("2019-01-01", "2019-12-31", 999.0, "2021-03-01", "10-K")]  # ended 14 months before the filing
+    doc, ni = _eps_doc([0.5], shares_rows=stale)
+    shares = extract_facts(doc).query("role == 'shares'")["val"].tolist()
+    assert pytest.approx(ni / 0.5) in shares
+
+
+def test_implied_shares_fall_back_to_basic_and_diluted_eps_but_prefer_diluted():
+    doc, ni = _eps_doc([0.5])
+    us = doc["facts"]["us-gaap"]
+    only_bd = {"units": {"USD/shares": us.pop("EarningsPerShareDiluted")["units"]["USD/shares"]}}
+    us["EarningsPerShareBasicAndDiluted"] = only_bd
+    assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [pytest.approx(ni / 0.5)]
+    us["EarningsPerShareDiluted"] = {"units": {"USD/shares": [dict(only_bd["units"]["USD/shares"][0], val=0.4)]}}
+    assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [pytest.approx(ni / 0.4)]

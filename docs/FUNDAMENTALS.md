@@ -26,3 +26,21 @@ into past valuation ratios; missing data becomes a neutral rank, never a guess.
 
 **For the forward ledger** (`paper_fund/`), add a GitHub repository secret `SEC_USER_AGENT` with the same
 `Your Name your.email@example.com` value (Settings > Secrets and variables > Actions > New repository secret).
+
+## Data-quality fixes made before any Study 2 result existed (2026-12-18)
+
+The first real runs on the 113-name universe exposed data problems, found only through the coverage, spot-check and gap
+reports (never through backtest results), and fixed before Trials 10 and 11 were run:
+
+- **Share counts in thousands or millions** (KO) are rescaled when a x1e3/x1e6 move lands back near the previous value.
+- **Changed registrations** (XOM, BLK, DIS, GOOGL, LIN, MDT, AVGO): the old CIK's filings are merged, but only if the
+  SEC's entity name for that CIK matches the expected company.
+- **Tag changes** (ABBV): net income and operating cash flow fall back to the tag a company used earlier, only in
+  filings that have none of the main tags. This also lifted `accruals` coverage from 62-73% to 99% in 2014-2017.
+- **Missing share totals** (GOOGL, per-class reporting; MO, NOW, SPG, TSLA, "basic and diluted" reporting): the
+  "basic and diluted" tag is read, and where a filing still has no usable count it is derived as net income / diluted
+  EPS from the same filing. Checked against Alphabet's known market value, within about 2%.
+
+Known limitations: share counts are weighted averages, so they lag buybacks and understate a company's size around
+its IPO year; ABBV has no earnings before its 2013 spin-off; companies whose filings carry no share count and no EPS
+keep a neutral rank on `ep`, `bp` and `sp`.

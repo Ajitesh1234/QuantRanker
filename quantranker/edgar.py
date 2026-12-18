@@ -51,6 +51,8 @@ DURATION = {
     "shares": [
         ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding", "shares"),
         ("us-gaap", "WeightedAverageNumberOfSharesOutstandingBasic", "shares"),
+        # loss-making and two-class companies report one "basic and diluted" count (note the singular "Share")
+        ("us-gaap", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "shares"),
     ],
 }
 INSTANT = {
@@ -60,6 +62,15 @@ INSTANT = {
     ],
     "assets": [("us-gaap", "Assets", "USD")],
 }
+# Used for a role only in filings where none of the main candidates appear at all (never alongside them), because
+# companies switch tags: AbbVie reported net income as ...AvailableToCommonStockholdersBasic and operating cash flow
+# as ...ContinuingOperations until 2016, which left its earnings history empty for four years.
+FALLBACK = {
+    "ni": [("us-gaap", "NetIncomeLossAvailableToCommonStockholdersBasic", "USD")],
+    "cfo": [("us-gaap", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", "USD")],
+}
+IMPLIED_PRIO = 9  # rows whose share count was derived as net income / diluted EPS
+MIN_EPS_FOR_IMPLIED = 0.10  # EPS is rounded to cents, so NI/EPS is meaningless for tiny EPS
 FIELDS = [
     "ni_ttm", "ni_ttm_1y", "rev_ttm", "rev_ttm_1y", "gp_ttm", "cfo_ttm",
     "equity", "assets", "assets_1y", "shares", "period_end",
@@ -91,6 +102,58 @@ def _days(x) -> np.ndarray:
     return (pd.to_datetime(x).to_numpy().astype("datetime64[D]") - _EPOCH).astype(np.int64)
 
 
+def _filing_key(e: dict) -> tuple:
+    return (e.get("accn"), e.get("filed"))
+
+
+def _usable(e: dict, kind: str) -> bool:
+    if not str(e.get("form", "")).startswith(VALID_FORMS) or "end" not in e or "filed" not in e or "val" not in e:
+        return False
+    return not (kind == "d" and "start" not in e)
+
+
+def _share_row_usable(e: dict) -> bool:
+    """Mirror of what ``_snapshot`` can use: a 2-12 month period that ended within 400 days of the filing."""
+    if "start" not in e:
+        return False
+    length = (pd.Timestamp(e["end"]) - pd.Timestamp(e["start"])).days
+    lag = (pd.Timestamp(e["filed"]) - pd.Timestamp(e["end"])).days
+    return 55 <= length <= 380 and lag <= 400
+
+
+def _implied_shares(facts: dict, have: set) -> list[tuple]:
+    """Weighted diluted share count as net income / diluted EPS, for filings that report no share count.
+
+    Needed for companies that report shares per class (Alphabet): the SEC's data has no undimensioned total, but
+    net income and EPS are published once. Both come from the same filing, so nothing is looked up from the future.
+    """
+    us = facts.get("us-gaap", {})
+    ni = us.get("NetIncomeLoss", {}).get("units", {}).get("USD", [])
+    eps_d = us.get("EarningsPerShareDiluted", {}).get("units", {}).get("USD/shares", [])
+    eps_bd = us.get("EarningsPerShareBasicAndDiluted", {}).get("units", {}).get("USD/shares", [])
+    if not ni or not (eps_d or eps_bd):
+        return []
+
+    def by_period(entries: list) -> dict:
+        out: dict = {}
+        for e in entries:
+            if _usable(e, "d") and _filing_key(e) not in have:
+                out.setdefault((_filing_key(e), e["start"], e["end"]), set()).add(float(e["val"]))
+        return out
+
+    n, p = by_period(ni), {**by_period(eps_bd), **by_period(eps_d)}  # diluted wins where both exist
+    rows = []
+    for (key, start, end), nv in n.items():
+        pv = p.get((key, start, end))
+        if not pv or len(nv) != 1 or len(pv) != 1:  # a missing or ambiguous (per-class) value: do not guess
+            continue
+        (a,), (b,) = nv, pv
+        length = (pd.Timestamp(end) - pd.Timestamp(start)).days
+        if a > 0 and b >= MIN_EPS_FOR_IMPLIED and 55 <= length <= 380:
+            rows.append(("shares", start, end, a / b, key[1], IMPLIED_PRIO))
+    return rows
+
+
 def extract_facts(doc: dict) -> pd.DataFrame:
     """Slim one company's companyfacts document down to the roles this module uses.
 
@@ -99,17 +162,25 @@ def extract_facts(doc: dict) -> pd.DataFrame:
     """
     rows: list[tuple] = []
     facts = doc.get("facts", {})
+    have: dict[str, set] = {}
+
+    def entries(taxonomy: str, tag: str, unit: str) -> list:
+        return facts.get(taxonomy, {}).get(tag, {}).get("units", {}).get(unit, [])
+
     for table, kind in ((DURATION, "d"), (INSTANT, "i")):
         for role, candidates in table.items():
             for prio, (taxonomy, tag, unit) in enumerate(candidates):
-                entries = facts.get(taxonomy, {}).get(tag, {}).get("units", {}).get(unit, [])
-                for e in entries:
-                    form = str(e.get("form", ""))
-                    if not form.startswith(VALID_FORMS) or "end" not in e or "filed" not in e or "val" not in e:
-                        continue
-                    if kind == "d" and "start" not in e:
-                        continue
-                    rows.append((role, e.get("start"), e["end"], float(e["val"]), e["filed"], prio))
+                for e in entries(taxonomy, tag, unit):
+                    if _usable(e, kind):
+                        rows.append((role, e.get("start"), e["end"], float(e["val"]), e["filed"], prio))
+                        if role != "shares" or _share_row_usable(e):  # old comparatives must not block the fallback
+                            have.setdefault(role, set()).add(_filing_key(e))
+    for role, candidates in FALLBACK.items():
+        for j, (taxonomy, tag, unit) in enumerate(candidates):
+            for e in entries(taxonomy, tag, unit):
+                if _usable(e, "d") and _filing_key(e) not in have.get(role, set()):
+                    rows.append((role, e.get("start"), e["end"], float(e["val"]), e["filed"], len(DURATION[role]) + j))
+    rows += _implied_shares(facts, have.get("shares", set()))
     if not rows:
         return pd.DataFrame(columns=["role", "start", "end", "val", "filed", "prio"])
     df = pd.DataFrame(rows, columns=["role", "start", "end", "val", "filed", "prio"])
@@ -404,6 +475,9 @@ def download_facts(
             print(f"[edgar] {tk}: merged CIK {c} = {entity!r}") if doc else print(f"[edgar] {tk}: CIK {c} empty")
             parts.append(extract_facts(doc))
         facts = pd.concat(parts, ignore_index=True).drop_duplicates().reset_index(drop=True)
+        n_imp = int(facts["filed"][facts["prio"] == IMPLIED_PRIO].nunique()) if len(facts) else 0
+        if n_imp:
+            print(f"[edgar] {tk}: share count derived as net income / EPS in {n_imp} filings (no reported total)")
         facts.to_parquet(cache / f"{tk}.parquet")
         out[tk] = facts
         if (n + 1) % 25 == 0:
@@ -526,6 +600,24 @@ def history_gaps(md, min_gap_years: float = 3.0) -> list[str]:
             continue
         if ni is None or (ni - px).days > 365 * min_gap_years:
             out.append(f"{tk} (prices from {px.date()}, earnings from {ni.date() if ni is not None else 'never'})")
+    return out
+
+
+def mcap_gaps(md, min_share: float = 0.10) -> list[str]:
+    """Tickers that report earnings but have no market value on more than ``min_share`` of those days.
+
+    A missing market value blanks ``ep``, ``bp`` and ``sp``; the usual cause is a share count the SEC does not
+    publish as one number (companies with several share classes report it per class).
+    """
+    g = md.fundamentals
+    out = []
+    for tk in g["ni_ttm"].columns:
+        has_ni = g["ni_ttm"][tk].notna()
+        if not has_ni.any():
+            continue
+        miss = float((g["mcap"][tk].isna() & has_ni).sum() / has_ni.sum())
+        if miss > min_share:
+            out.append(f"{tk} (no market value on {miss:.0%} of the days it has earnings)")
     return out
 
 
