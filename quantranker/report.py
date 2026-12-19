@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from .pipeline import MODEL_NAME, RunResult  # noqa: E402
+from .pipeline import COMPOSITE, MODEL_NAME, RunResult  # noqa: E402
 
 COLORS = {
     "lambdarank": "#4F46E5",
@@ -21,6 +21,7 @@ COLORS = {
     "ridge": "#10B981",
     "momentum_12_1": "#F59E0B",
     "reversal_1m": "#94A3B8",
+    COMPOSITE: "#DB2777",
     "universe": "#475569",
     "index": "#94A3B8",
 }
@@ -30,6 +31,7 @@ LABELS = {
     "ridge": "Ridge (linear)",
     "momentum_12_1": "12-1M momentum",
     "reversal_1m": "1M reversal",
+    COMPOSITE: "Factor composite (fixed weights)",
 }
 README_START, README_END = "<!-- RESULTS:START -->", "<!-- RESULTS:END -->"
 STUDY_START, STUDY_END = "<!-- STUDY:START -->", "<!-- STUDY:END -->"
@@ -229,6 +231,13 @@ def render_summary(m: dict) -> str:
             f"min {_num(ps['min'])} / median {_num(ps['median'])} / max {_num(ps['max'])}. "
             "A result that depends on the phase is noise._",
         ]
+    pc = m.get("phase_sharpe_composite")
+    if pc:
+        lines += [
+            "",
+            f"_The fixed-weight factor composite across the same {len(pc['all'])} phases: "
+            f"min {_num(pc['min'])} / median {_num(pc['median'])} / max {_num(pc['max'])}._",
+        ]
     lines += [
         "",
         "> **Read this with the caveats below.** Universe = today's large caps (survivorship bias), "
@@ -254,7 +263,7 @@ def update_readme(readme: str | Path, metrics_path: str | Path, figures_dir_rel:
     text = readme.read_text(encoding="utf-8")
     if README_START not in text or README_END not in text:
         raise ValueError(f"{readme} has no {README_START} ... {README_END} block")
-    m = json.loads(Path(metrics_path).read_text())
+    m = json.loads(Path(metrics_path).read_text(encoding="utf-8"))
     block = (
         f"{README_START}\n{render_summary(m)}\n\n"
         f"![Equity curve]({figures_dir_rel}/equity.png)\n\n"

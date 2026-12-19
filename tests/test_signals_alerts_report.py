@@ -74,7 +74,7 @@ def test_readme_block_is_rewritten_in_place(tmp_path):
     readme = tmp_path / "README.md"
     readme.write_text(f"# Title\n{README_START}\nold\n{README_END}\ntail\n")
     update_readme(readme, mpath, "results")
-    text = readme.read_text()
+    text = readme.read_text(encoding="utf-8")
     assert "\nold\n" not in text and text.startswith("# Title") and text.endswith("tail\n")
     assert "LightGBM LambdaRank" in text and "results/equity.png" in text
     assert render_summary(metrics) in text

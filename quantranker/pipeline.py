@@ -22,6 +22,8 @@ from .model import RankModel
 MODEL_NAME = "lambdarank"
 SIGNALS = [MODEL_NAME, "lgbm_regression", "ridge", "momentum_12_1", "reversal_1m"]
 LEAN_SIGNALS = [MODEL_NAME, "momentum_12_1", "reversal_1m"]  # skips the two extra trained models
+COMPOSITE = "factor_composite"
+COMPOSITE_NEEDS = ["ep_cs", "bp_cs", "roe_cs", "gpa_cs", "accruals_cs", "asset_growth_cs"]
 
 
 @dataclass
@@ -33,6 +35,37 @@ class RunResult:
     importance: pd.Series
     ic_series: dict[str, pd.Series] = field(default_factory=dict)
     decile_tables: dict[str, pd.Series] = field(default_factory=dict)
+
+
+def _unit_scale(p: pd.Series) -> pd.Series:
+    """Divide by the per-date cross-sectional spread so that each pillar carries the same weight.
+
+    Averaging two ranks shrinks the spread, so without this the pillars built from several inputs would count for
+    less than the single-input ones. A date where a pillar has no spread (nothing known) contributes 0 for it.
+    """
+    sd = p.groupby(level=0).transform("std").replace(0.0, np.nan)
+    return (p / sd).fillna(0.0)
+
+
+def factor_composite(panel: Panel) -> pd.Series | None:
+    """Rule-based benchmark: an equal-weight blend of four textbook factors, with nothing fitted to our data.
+
+    value = mean(earnings/price, book/price); quality = mean(ROE, gross profit/assets, minus accruals);
+    investment = minus asset growth; momentum = 12-1 month momentum. Each input is already a sector-neutral
+    cross-sectional rank in [-0.5, 0.5] with a missing value at the neutral 0. Each pillar is scaled to unit
+    spread per date (a fixed, label-free transform) and the four are averaged. The signs are the published
+    ones (cheap, profitable, low-accrual, low-investment, winners), fixed before any result and NOT read off this
+    project's own IC table. Returns None when the fundamentals features are not in the panel.
+    """
+    if not set(COMPOSITE_NEEDS) <= set(panel.X.columns):
+        return None
+    x = panel.X
+    value = (x["ep_cs"] + x["bp_cs"]) / 2
+    quality = (x["roe_cs"] + x["gpa_cs"] - x["accruals_cs"]) / 3
+    investment = -x["asset_growth_cs"]
+    momentum = panel.baselines["mom_12_1_cs"].reindex(x.index)
+    pillars = [_unit_scale(p) for p in (value, quality, investment, momentum)]
+    return ((pillars[0] + pillars[1] + pillars[2] + pillars[3]) / 4).rename(COMPOSITE)
 
 
 def _shuffle_within_date(y: pd.Series, seed: int) -> pd.Series:
@@ -61,6 +94,7 @@ def walk_forward_scores(
     folds = PurgedWalkForward(cfg.cv.n_splits, cfg.cv.min_train_days, cfg.purge_days).split(
         dates.unique()
     )
+    composite = factor_composite(panel) if COMPOSITE in signals else None
     parts, importances = [], []
     for fold in folds:
         tr = np.asarray(dates.isin(fold.train_dates))
@@ -82,6 +116,8 @@ def walk_forward_scores(
             out["ridge"] = ridge.predict(Xte.to_numpy(float))
         out["momentum_12_1"] = panel.baselines.loc[Xte.index, "mom_12_1_cs"].to_numpy()
         out["reversal_1m"] = -panel.baselines.loc[Xte.index, "rev_1m_cs"].to_numpy()
+        if composite is not None:
+            out[COMPOSITE] = composite.loc[Xte.index].to_numpy()
         out = out.join(y.loc[Xte.index, ["fwd_ret", "fwd_excess", "fwd_resid"]])
         out["fold"] = fold.index
         parts.append(out)
@@ -154,6 +190,8 @@ def run_pipeline(
     """
     names = LEAN_SIGNALS if lean else SIGNALS
     panel = build_panel(md, cfg.features, cfg.labels)
+    if not placebo and factor_composite(panel) is not None:  # label-free, so it has no place in a placebo
+        names = [*names, COMPOSITE]
     log(
         f"[panel] {panel.X.index.get_level_values(1).nunique()} tickers, "
         f"{panel.X.index.get_level_values(0).nunique()} usable days, {panel.X.shape[1]} features"
@@ -173,12 +211,23 @@ def run_pipeline(
     if md.benchmark is not None:
         b = md.benchmark
         bench_fwd = b.shift(-(cfg.labels.lag + h)) / b.shift(-cfg.labels.lag) - 1.0
-    phase_sharpes = [
-        run_backtest(
-            oos[MODEL_NAME], panel.fwd, panel.sectors, panel.beta, panel.vol, cfg.backtest, h, bench_fwd, offset=k
-        ).stats.get("sharpe", float("nan"))
-        for k in range(h)
-    ]
+    def phases(name: str) -> list[float]:
+        return [
+            run_backtest(
+                oos[name], panel.fwd, panel.sectors, panel.beta, panel.vol, cfg.backtest, h, bench_fwd, offset=k
+            ).stats.get("sharpe", float("nan"))
+            for k in range(h)
+        ]
+
+    def phase_summary(sharpes: list[float]) -> dict:
+        return {
+            "min": float(np.nanmin(sharpes)),
+            "median": float(np.nanmedian(sharpes)),
+            "max": float(np.nanmax(sharpes)),
+            "all": [float(x) for x in sharpes],
+        }
+
+    phase_sharpes = phases(MODEL_NAME)
     uni_periods = mdl.periods["market"] if not mdl.periods.empty else pd.Series(dtype=float)
     metrics = {
         "meta": {
@@ -193,15 +242,12 @@ def run_pipeline(
         },
         "signals": signals,
         "backtest": {k: v.stats for k, v in backtests.items()},
-        "phase_sharpe": {
-            "min": float(np.nanmin(phase_sharpes)),
-            "median": float(np.nanmedian(phase_sharpes)),
-            "max": float(np.nanmax(phase_sharpes)),
-            "all": [float(x) for x in phase_sharpes],
-        },
+        "phase_sharpe": phase_summary(phase_sharpes),
         "benchmark_equal_weight": performance_stats(uni_periods, ppy),
         "importance": {k: float(v) for k, v in importance.items()},
     }
+    if COMPOSITE in names:
+        metrics["phase_sharpe_composite"] = phase_summary(phases(COMPOSITE))
     if md.benchmark is not None and not mdl.periods.empty:
         metrics["benchmark_index"] = performance_stats(mdl.periods["benchmark"], ppy)
     return RunResult(cfg.to_dict(), oos, metrics, backtests, importance, ic_series, decile_tables)

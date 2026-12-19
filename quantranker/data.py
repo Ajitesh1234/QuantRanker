@@ -59,7 +59,7 @@ def load_universe(spec: str = "bundled") -> pd.DataFrame:
     if spec == "bundled":
         text = resources.files("quantranker").joinpath("universe.csv").read_text(encoding="utf-8")
         df = pd.read_csv(StringIO(text))
-    elif spec in ("sp500", "sp500_holdout"):
+    elif spec in ("sp500", "sp500_holdout", "sp500_dedup"):
         df = _fetch_sp500()
     else:
         df = pd.read_csv(spec)
@@ -68,6 +68,8 @@ def load_universe(spec: str = "bundled") -> pd.DataFrame:
     if spec == "sp500_holdout":  # every S&P 500 name that was NOT used to develop the model
         df = df[~df["ticker"].isin(load_universe("bundled")["ticker"])]
         df = df[~df["ticker"].isin(SHARE_CLASS_TWINS)]  # near-duplicates of names already used
+    elif spec == "sp500_dedup":  # the whole index, one share class per company
+        df = df[~df["ticker"].isin(SHARE_CLASS_TWINS)]
     return df.drop_duplicates("ticker").reset_index(drop=True)[["ticker", "sector"]]
 
 
