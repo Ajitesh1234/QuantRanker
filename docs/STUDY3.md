@@ -152,4 +152,122 @@ not investment advice, no promise of profit.
 
 ## Result
 
-*Left empty on purpose. It is filled in only from the user's own run on real data.*
+*Filled in only from the user's own single run on real data (2026-12-19), copied from the printed output of
+`python -m quantranker run --config config_broad.yaml --out results_demo\broad63` (no `--update-readme`). Nothing was
+changed between the data gate and this run, and nothing has been rerun.*
+
+469 tickers, out of sample 2014-04-08 to 2026-09-18, 8 purged walk-forward folds, 63-day horizon. Trees per fold
+(early stopping, observation only, nothing changed): 18, 23, 10, 108, 110, 4, 24, 26.
+
+**Signal quality** (daily rank IC against the raw forward return over the whole universe; t-stat on non-overlapping samples)
+
+| Signal | Mean IC | 95% CI | t-stat | Top-bottom decile (bps) | Monotonicity |
+| :-- | --: | :--: | --: | --: | --: |
+| LightGBM LambdaRank (trial 12) | -0.0002 | [-0.0371, 0.0273] | 0.03 | -44 | -0.42 |
+| LightGBM regression | 0.0005 | [-0.0425, 0.0297] | 0.05 | -16 | -0.48 |
+| Ridge (linear) | -0.0041 | [-0.0491, 0.0262] | -0.16 | -114 | -0.61 |
+| 12-1M momentum | -0.0038 | [-0.0372, 0.0269] | -0.34 | 36 | -0.08 |
+| 1M reversal | 0.0066 | [-0.0108, 0.0225] | 0.29 | -13 | 0.19 |
+| Factor composite, fixed weights (trial 13) | -0.0058 | [-0.0352, 0.0175] | -0.03 | -22 | -0.47 |
+
+**Strategy** (beta-neutral long-short, top/bottom decile per sector, net of 10 bps trading cost and 50 bps/yr borrow;
+this table is ONE rebalance phase and is not the pre-registered statistic)
+
+| Strategy | CAGR | Vol | Sharpe [95% CI] | Max DD | Turnover/rebal | Beta | Alpha (ann., t) |
+| :-- | --: | --: | :--: | --: | --: | --: | :--: |
+| LightGBM LambdaRank | 2.7% | 4.2% | 0.65 [0.1, 1.4] | -12.6% | 81% | 0.03 | 2.4% (1.7) |
+| LightGBM regression | 3.5% | 4.6% | 0.78 [0.2, 1.5] | -12.4% | 79% | 0.06 | 2.7% (1.8) |
+| Ridge (linear) | 1.9% | 4.4% | 0.45 [-0.1, 1.2] | -15.1% | 79% | 0.01 | 1.9% (1.3) |
+| 12-1M momentum | 2.0% | 4.9% | 0.42 [-0.1, 1.0] | -9.8% | 95% | -0.04 | 2.7% (1.7) |
+| 1M reversal | -3.1% | 4.6% | -0.66 [-1.3, -0.1] | -33.0% | 160% | -0.01 | -2.9% (-1.9) |
+| Factor composite, fixed weights | -1.2% | 3.7% | -0.31 [-0.9, 0.3] | -21.0% | 95% | 0.01 | -1.3% (-1.1) |
+| Equal-weight universe (long only) | 16.3% | 14.8% | 1.12 | -18.3% | - | 1.00 | - |
+| Benchmark index (long only) | 13.8% | 14.0% | 1.01 | -22.3% | - | 1.00 | - |
+
+**The pre-registered reading** (median net Sharpe across all 63 rebalance phases, at least +0.30, and no negative phase)
+
+| | Phase Sharpe min / median / max | Reading |
+| :-- | :--: | :-- |
+| Trial 12, LambdaRank | 0.49 / 0.69 / 1.05 | **Plausible** (median above +0.30, no negative phase) |
+| Trial 13, factor composite | -0.41 / -0.21 / 0.14 | **No evidence** (median below +0.30, negative phases) |
+
+13-trial luck bar: **0.43**, from `expected_max_sharpe` applied to the 13 phase medians (trials 1 to 11 as recorded in
+the earlier sections, then +0.69 for trial 12 and -0.21 for trial 13). The 8-trial version of the same formula gives
+0.15, as stated for Study 1. The LambdaRank median of 0.69 is above 0.43, so by the rule it clears the luck bar. The bar
+is approximate: it uses the dispersion of the trials, and trial 12 itself widens that dispersion.
+
+### What this does and does not say
+
+* **Plausible is a development label, not a finding.** Same period as the earlier studies, today's S&P 500 members only
+  (survivorship), and the 113 earlier names sit inside this universe. It is not independent confirmation, and the burned
+  holdout was not touched.
+* **The economics are small.** Net CAGR 2.7% at 4.2% volatility, against 16.3% for the equal-weight universe. The
+  beta-adjusted alpha is 2.4% a year with t = 1.7, below the usual t = 2 convention. The headline Sharpe confidence
+  interval [0.1, 1.4] is wide.
+* **The IC and the book disagree, and this is unexplained.** LambdaRank has a mean IC of -0.0002 (t 0.03), a negative
+  top-bottom decile spread and negative monotonicity, yet its sector-neutral, beta-neutral book has a positive net Sharpe
+  in all 63 phases. The regression, Ridge and momentum books also show positive Sharpe with an IC near zero or negative.
+  The IC and decile columns are measured on the raw cross-section of the whole universe, while the book ranks within
+  sectors and scales by beta, so part of the book's return may come from how it is built rather than from the ranking
+  skill. See the descriptive follow-up below, which reads the already printed run and selects or changes nothing.
+* **The composite did not work.** The fixed-weight factor composite, whose signs come from the literature, has a negative
+  median phase Sharpe. The simple rule did not extract what the model did.
+* The regression and Ridge phase ranges were not printed by the report and are not claimed here.
+* **Nothing is tuned afterwards.** No third configuration is run on this universe and period. The live paper ledgers
+  remain the judge. A ledger on this 63-day configuration would need 50 independent books of 63 trading days each (about
+  12.5 years) to reach the pre-declared success rule, so it would be weak evidence for a long time.
+
+### Descriptive follow-up (2026-12-20), from `metrics.json` and `backtest_periods.csv` of the same run
+
+Nothing was selected, changed or rerun. This only reads files the single run already wrote. It does not alter the
+pre-registered reading above.
+
+**1. The raw IC is zero, but the IC against the beta- and sector-neutral forward return is large.** The models are
+trained on that neutral target, so this is the IC they aim at (still out of sample, walk-forward).
+
+| Signal | IC vs raw return (t) | IC vs neutral return (t) |
+| :-- | --: | --: |
+| LightGBM LambdaRank | -0.0002 (0.03) | 0.0624 (3.12) |
+| LightGBM regression | 0.0005 (0.05) | 0.0801 (3.63) |
+| Ridge (linear) | -0.0041 (-0.16) | 0.0807 (3.97) |
+| 12-1M momentum | -0.0038 (-0.34) | 0.0097 (0.37) |
+| 1M reversal | 0.0066 (0.29) | 0.0040 (-0.45) |
+| Factor composite, fixed weights | -0.0058 (-0.03) | 0.0040 (0.47) |
+
+**2. What the model leans on.** Reported feature importance (not causal, and it says nothing about direction):
+risk and liquidity features 0.746 (beta_120 0.432, dollar_vol_60 0.110, vol_120 0.103, idio_vol_120 0.061, vol_60 0.023,
+vol_20 0.017); the nine SEC fundamentals 0.203; momentum, reversal and the other price features 0.051. The model is
+mostly sorting names by risk, not picking stocks on accounting data.
+
+**3. The book is not beta-neutral in practice.** Mean contribution per 63-day period: long leg +2.00%, short leg -1.19%,
+gross 0.81%, net 0.69%. The beta-neutral scaling in `backtest.py` never shrinks a leg below 0.5, and the resulting net
+dollar exposure sits at its +0.25 maximum in 39 of the 50 rebalances. Average beta exposure is -0.06, and it drifts to
+-0.21 in 2026. Long low-beta names against short high-beta names, with the hedge capped, leaves the book net short beta
+while the market rises.
+
+**4. The result is front-loaded** (50 books of one rebalance phase, split 25 and 25):
+
+| | First 25 (2014-04-08 to 2020-04-09) | Last 25 (2020-07-10 to 2026-07-20) |
+| :-- | --: | --: |
+| Mean net return per book | 1.15% | 0.24% |
+| Sharpe of the book returns (mean / sd x 2, rough) | 1.44 | 0.19 |
+| Short-leg contribution per book | -0.79% | -1.59% |
+| Mean beta exposure | -0.02 | -0.10 |
+| Rebalances at the net-exposure cap | 14 | 25 |
+
+By year the mean net return per book was negative in 2022 (-0.15%), 2025 (-1.42%) and 2026 (-0.30%, three books).
+Without the five best books the mean net return falls from 0.69% to 0.29%.
+
+**5. How this should be read.**
+
+* The pattern fits a low-risk tilt (long low-beta, short high-beta) judged in beta-adjusted terms. That is an old,
+  well-known effect, not a discovery of this project, and it worked in the first half of the sample and much less in the
+  second.
+* "All 63 phases positive" is robustness to the rebalance date. The phases re-sample the same price history, so they are
+  not 63 independent confirmations.
+* A possible artifact cannot be excluded with 50 books. The neutral target subtracts a trailing beta times the
+  equal-weight market return, and estimation error in a trailing beta can by itself give a risk ranking a positive neutral
+  IC when the market rises. The book's measured beta is 0.025 (t 0.61), so there is no sign of market exposure, but that
+  estimate is too imprecise to settle it.
+* The pre-registered label for trial 12 stays "plausible". The follow-up lowers confidence in it rather than raising it.
+  No change to the model, the book or the data follows from this, and none is made.
