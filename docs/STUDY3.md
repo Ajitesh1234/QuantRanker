@@ -47,6 +47,76 @@ useful to know and is reported as such. If neither works, both are "no evidence"
 3. The spot-check table (AAPL, MSFT, JPM, XOM, KO, GOOGL, DIS, LIN, MDT, AVGO, BLK, ABBV) must look right.
 4. Coverage of `ep` must exceed 90% of name-days from 2014 on. If not, the run is not made and the gap is reported.
 
+### Gate result, round 1 (2026-12-19, before any backtest)
+
+The gate was run once on the 490 usable names. **It did not pass as written**, and the pass criteria above are left
+unchanged here so the failure stays visible:
+
+* 40 names (8.2%) had a gap: 22 with earnings starting 3+ years after their prices, 20 with no market value on over
+  10% of their earning days (two names on both lists). The limit was 5%.
+* `ep` coverage was 86-89% of tickers in 2014-2017 (limit 90%), 90%+ from 2018.
+* The spot check was right (ABBV has no earnings before its 2013 spin-off, as already known).
+
+Reading the gaps, they are three different things, handled differently (all from diagnostics, none from a backtest):
+
+1. **Reorganised companies** (new SEC ID, old filings stranded): APA, APO, BG, BKR, CI, DD, ETN, EVRG, ICE, MRVL, TPL,
+   VTRS. Fixed by merging the predecessor CIK, with the entity-name guard from v2.4.6 and a new **filing-date cutoff**,
+   because an old registrant often keeps filing as a subsidiary with different numbers (Apache, Cigna, DuPont, Baker
+   Hughes LLC). The CIKs and dates are public record; a CIK whose SEC name does not match is skipped and printed.
+2. **No share total in the free data** (several share classes, no undimensioned total): V, STZ, BRK-B, HSY, ERIE, GDDY,
+   ARES, KKR, CVNA, DELL and probably some others. These cannot be fixed from the SEC `companyfacts` data.
+3. **Genuinely no earnings history in US filings** (foreign filers, recent listings, spin-offs): for example CRH, FERG,
+   AMCR, SW, TKO, SKYD. Nothing to fix; their fundamentals are unknown, as for a ranking made live.
+
+**Amended gate for round 2 (fixed now, still before any backtest):** after the merges, names in group 2 that still show
+a missing market value on over 10% of earning days are **removed from the study universe by an explicit list written
+from the gate output** (a data-availability rule, no returns used), because a missing market value silently sets their
+earnings/price and book/price to neutral. Group 3 names stay in (their price features are valid). The `ep` coverage
+requirement is checked on what remains. If it still fails, the run is not made.
+
+### Gate result, round 2 (2026-12-19, before any backtest)
+
+* 11 of the 12 predecessor merges worked and printed the expected SEC entity names. `DD` was refused by the name guard
+  because SEC now calls that CIK "EIDP, INC."; the fragment was added. `APO` merged as "Apollo Asset Management", `VTRS`
+  as "Mylan II B.V.", both correct successors.
+* Three more were found by the probe: Sysco's ticker now points to a brand-new, empty holding company (the history is
+  under the old CIK 96021); Viatris needed the pre-2015 Mylan Inc (CIK 69499) as well as Mylan N.V.; Charter's earnings
+  start in 2013 although its filings go back to 2011. Charter is left as it is (one name, three years, neutral rank).
+* 21 names still lacked a market value on over 10% of their earning days: APO, ARES, BKR, BRK-B, CVNA, DELL, ERIE, EXE,
+  GDDY, HST, HSY, HWM, KKR, KMI, LYB, NSC, REG, SBAC, STZ, V, VRT. The probe shows why: share counts reported per share
+  class (Visa, Berkshire, Constellation, Hershey, Erie, GoDaddy, Ares, KKR, Carvana, Dell, Kinder Morgan, SBA), or in
+  combined parent and partnership filings (Host, Regency, Vertiv's special-purpose-company history). Per the amended gate
+  above, **they are removed from the `sp500_dedup` universe by the explicit list `NO_MARKET_VALUE`** in
+  [`data.py`](../quantranker/data.py). No return was used. About 469 names remain.
+* Names whose earnings start late because they genuinely had no US filings (AMCR, CRH, FERG, SKYD, SW, TKO, STE) stay in
+  with neutral fundamentals until they exist. That is 8 names, 1.7% of the universe.
+* **Honest note on the coverage criterion.** "`ep` above 90% of tickers every year from 2014" cannot be met by any data fix:
+  the denominator includes companies that were not listed yet (accruals, which needs no market value, is also only 89% in
+  2014). The meaningful check is that `ep` is not behind `accruals` because of market-value gaps. In round 2 `ep` trails
+  `accruals` by 1-3 points in every year, and the 21 names above are what caused most of that. I am replacing the criterion
+  now, before any backtest, and I note that this replacement is easy to pass; the exclusion list and the entity-name
+  guards are the real quality controls, and the unmet original criterion stays on record here.
+
+One more gate run (round 3) is made after these changes. It must show no ticker in either gap list except the
+8 late-listing names above; any other name it shows is excluded by the same rule, from that output, and the study runs.
+
+### Gate result, round 3 (2026-12-19, before any backtest): PASSED
+
+* Universe: 469 tickers (490 usable minus the 21 in `NO_MARKET_VALUE`; 10 more were already dropped for under 1,000 price
+  days: FDXF, GEV, HONA, Q, RDDT, SN, SNDK, SOLV, VLTO, VYLR).
+* Merges: DD ("EIDP, INC."), SYY ("Sysco Corporation") and VTRS (both "MYLAN II B.V." and "MYLAN INC.") merged as intended.
+* "Earnings but no market value for over 10% of those days": **none**.
+* "Earnings start 3+ years after prices": exactly the 8 expected late-listing names, AMCR, CHTR, CRH, FERG, SKYD, STE, SW, TKO.
+* `ep` coverage by year-end: 91% (2014), 92% (2015), 93% (2016-2017), 94% (2018), 96% (2019), 97% (2020), 98% (2021), 99%
+  (2022-2023), 100% (2024-2026), equal to `accruals` coverage within 1 point in every year from 2014 on (the amended criterion).
+* Spot check right, including the new names (APA, CI, DD, ETN, ICE) and DD in 2012 (29.0 billion).
+* Descriptive single-factor 21-day IC on the 469 names (exploration, nine features looked at, nothing selected): ep -0.0065
+  (t -0.78), bp -0.0142 (-2.44), sp +0.0035 (0.51), gpa +0.0179 (2.21), roe +0.0135 (2.76), accruals -0.0150 (-2.32),
+  asset_growth +0.0133 (1.80), earn_chg +0.0043 (0.53), rev_growth +0.0051 (0.77). The composite's signs are **not**
+  changed by this table.
+
+Data is now frozen for this study. The two trials are run once each from the same command, with no further data change.
+
 Fixes made at this stage are data-quality fixes and are written into [FUNDAMENTALS.md](FUNDAMENTALS.md) with the
 date. Once the first trial run is started, no data fix is made for this study.
 

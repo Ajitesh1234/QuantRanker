@@ -104,16 +104,25 @@ def test_pipeline_adds_the_composite_only_when_fundamentals_are_on():
     assert res.oos[COMPOSITE].notna().all()
 
 
-def test_sp500_dedup_universe_drops_second_share_classes_but_keeps_everything_else(monkeypatch):
+def test_sp500_dedup_universe_drops_second_share_classes_and_names_without_a_market_value(monkeypatch):
     from quantranker import data
 
     fake = pd.DataFrame(
-        {"ticker": ["AAPL", "GOOGL", "GOOG", "FOXA", "FOX", "NWSA", "NWS", "BRK.B"], "sector": ["IT"] * 8}
+        {"ticker": ["AAPL", "GOOGL", "GOOG", "FOXA", "FOX", "NWSA", "NWS", "BRK.B", "V", "MSFT"], "sector": ["IT"] * 10}
     )
     monkeypatch.setattr(data, "_fetch_sp500", lambda: fake.copy())
     got = data.load_universe("sp500_dedup")["ticker"].tolist()
-    assert got == ["AAPL", "GOOGL", "FOXA", "NWSA", "BRK-B"]
-    assert "GOOG" in data.load_universe("sp500")["ticker"].tolist()  # the plain spec is unchanged
+    assert got == ["AAPL", "GOOGL", "FOXA", "NWSA", "MSFT"]  # BRK-B and V have no buildable market value
+    plain = data.load_universe("sp500")["ticker"].tolist()
+    assert "GOOG" in plain and "V" in plain and "BRK-B" in plain  # the plain spec is unchanged
+
+
+def test_the_exclusion_list_is_only_for_data_availability_and_has_the_declared_size():
+    """Written from the gate output of 2026-12-19 (names with no market value on over 10% of earning days)."""
+    from quantranker.data import NO_MARKET_VALUE
+
+    assert len(NO_MARKET_VALUE) == 21 and {"V", "BRK-B", "STZ", "KKR", "NSC"} <= NO_MARKET_VALUE
+    assert not NO_MARKET_VALUE & {"AAPL", "MSFT", "GOOGL", "JPM", "XOM"}
 
 
 def test_composite_is_left_out_of_a_placebo_run():

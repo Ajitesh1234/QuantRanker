@@ -334,7 +334,8 @@ def test_extra_cik_with_wrong_entity_name_is_skipped(monkeypatch, tmp_path, caps
 def test_known_predecessor_ciks_are_declared():
     from quantranker.edgar import EXTRA_CIKS
 
-    for tk in ("XOM", "BLK", "DIS", "GOOGL", "LIN", "MDT", "AVGO"):
+    declared = "XOM BLK DIS GOOGL LIN MDT AVGO APA BKR CI DD ETN ICE SYY VTRS".split()
+    for tk in declared:
         assert EXTRA_CIKS.get(tk), tk
 
 
@@ -435,3 +436,42 @@ def test_implied_shares_fall_back_to_basic_and_diluted_eps_but_prefer_diluted():
     assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [pytest.approx(ni / 0.5)]
     us["EarningsPerShareDiluted"] = {"units": {"USD/shares": [dict(only_bd["units"]["USD/shares"][0], val=0.4)]}}
     assert extract_facts(doc).query("role == 'shares'")["val"].tolist() == [pytest.approx(ni / 0.4)]
+
+
+def _until_run(monkeypatch, tmp_path, spec):
+    """The new CIK has no facts at all, so whatever comes back is what survived from the predecessor."""
+    from quantranker import edgar
+
+    monkeypatch.setenv("SEC_USER_AGENT", "Test Person test@example.com")
+    monkeypatch.setattr(edgar, "EXTRA_CIKS", {"AAA": [spec]})
+    monkeypatch.setattr(edgar, "ticker_to_cik", lambda ua, th: {"AAA": 222})
+    old = make_doc()
+    old["entityName"] = "OLD CO INC"
+    new = {"cik": 2, "entityName": "NEW CO", "facts": {}}
+    monkeypatch.setattr(edgar, "_get_json", lambda url, ua, th: old if "0000000111" in url else new)
+    return edgar.download_facts(["AAA"], tmp_path, refresh=True)["AAA"]
+
+
+def test_predecessor_filings_after_the_cutoff_are_dropped(monkeypatch, tmp_path):
+    """The old registrant may keep filing as a subsidiary with different numbers; those must not leak in."""
+    got = _until_run(monkeypatch, tmp_path, (111, ("OLD CO",), "2020-06-30"))
+    filed = pd.to_datetime(got["filed"], unit="D")
+    assert len(got) > 0 and filed.max() <= pd.Timestamp("2020-06-30")
+    assert filed.max() > pd.Timestamp("2020-03-01")  # and what was filed before the cutoff is kept
+
+
+def test_predecessor_without_a_cutoff_keeps_everything(monkeypatch, tmp_path):
+    got = _until_run(monkeypatch, tmp_path, (111, ("OLD CO",)))
+    assert pd.to_datetime(got["filed"], unit="D").max() > pd.Timestamp("2021-12-01")
+
+
+def test_every_declared_cutoff_is_a_valid_date_and_a_guarded_entry():
+    from quantranker.edgar import EXTRA_CIKS
+
+    for tk, entries in EXTRA_CIKS.items():
+        for e in entries:
+            if isinstance(e, int):
+                continue
+            assert len(e) in (2, 3) and e[1], (tk, e)  # a name guard is mandatory for every non-bare entry
+            if len(e) == 3:
+                pd.Timestamp(e[2])

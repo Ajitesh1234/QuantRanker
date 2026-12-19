@@ -44,3 +44,13 @@ reports (never through backtest results), and fixed before Trials 10 and 11 were
 Known limitations: share counts are weighted averages, so they lag buybacks and understate a company's size around
 its IPO year; ABBV has no earnings before its 2013 spin-off; companies whose filings carry no share count and no EPS
 keep a neutral rank on `ep`, `bp` and `sp`.
+
+## Second batch of predecessor CIKs, with filing-date cutoffs (2026-12-19)
+
+Found by the Study 3 data gate on the full S&P 500 (see [STUDY3.md](STUDY3.md)). `EXTRA_CIKS` entries may now carry a
+third item, a date: the old CIK's filings made after it are dropped. Reason: a registrant that was absorbed often keeps
+filing as a subsidiary under its old CIK with different figures, which must not overwrite the parent's. Added: APA, APO,
+BG, BKR, CI, DD, ETN, EVRG, ICE, MRVL, TPL, VTRS. CIKs and dates come from public records, not from any backtest. The
+dates are approximate to within weeks; the effect of a date being off is at most one filing too many or too few.
+Known limit: companies with several share classes and no undimensioned share total (for example Visa, Constellation
+Brands, Berkshire) cannot get a market value from this data source and are excluded from the Study 3 universe.

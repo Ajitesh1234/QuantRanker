@@ -53,6 +53,18 @@ class MarketData:
 # Second share classes of companies already in the bundled universe or listed twice in the index.
 SHARE_CLASS_TWINS = frozenset({"GOOG", "FOX", "NWS"})
 
+# Names for which the free SEC data cannot give a market value on over 10% of the days they report earnings, so
+# earnings/price and book/price would silently be neutral. Mostly several share classes with no undimensioned total
+# (Visa, Berkshire, Constellation, Hershey, Erie, GoDaddy, Ares, KKR, Carvana, Dell), plus combined parent/partnership
+# filings and a few partial gaps. Written from the Study 3 data gate output of 2026-12-19 (docs/STUDY3.md); no return
+# was used. Applies to the ``sp500_dedup`` universe only.
+NO_MARKET_VALUE = frozenset(
+    {
+        "APO", "ARES", "BKR", "BRK-B", "CVNA", "DELL", "ERIE", "EXE", "GDDY", "HST", "HSY",
+        "HWM", "KKR", "KMI", "LYB", "NSC", "REG", "SBAC", "STZ", "V", "VRT",
+    }
+)  # fmt: skip
+
 
 def load_universe(spec: str = "bundled") -> pd.DataFrame:
     """Return a DataFrame with columns ``ticker`` and ``sector``."""
@@ -68,8 +80,8 @@ def load_universe(spec: str = "bundled") -> pd.DataFrame:
     if spec == "sp500_holdout":  # every S&P 500 name that was NOT used to develop the model
         df = df[~df["ticker"].isin(load_universe("bundled")["ticker"])]
         df = df[~df["ticker"].isin(SHARE_CLASS_TWINS)]  # near-duplicates of names already used
-    elif spec == "sp500_dedup":  # the whole index, one share class per company
-        df = df[~df["ticker"].isin(SHARE_CLASS_TWINS)]
+    elif spec == "sp500_dedup":  # the whole index, one share class per company, market value buildable
+        df = df[~df["ticker"].isin(SHARE_CLASS_TWINS | NO_MARKET_VALUE)]
     return df.drop_duplicates("ticker").reset_index(drop=True)[["ticker", "sector"]]
 
 

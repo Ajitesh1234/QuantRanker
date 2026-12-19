@@ -80,7 +80,11 @@ FUND_FEATURES = ["ep", "bp", "sp", "gpa", "roe", "accruals", "asset_growth", "ea
 # CIK; the SEC ticker map only points at the new one. Verified from real runs: XOM's history began in 2025;
 # ABBV/AVGO/BLK/DIS/GOOGL/LIN/MDT started 3+ years after their prices. An entry is either a bare CIK or
 # ``(cik, (name fragments,))``: with fragments, the old CIK is merged only if the SEC's entity name for it
-# contains one of them (upper case), so a mistyped CIK can never mix another company's filings in.
+# contains one of them (upper case), so a mistyped CIK can never mix another company's filings in. An optional
+# third item ``"YYYY-MM-DD"`` drops the old CIK's filings made after that date: an old registrant often keeps
+# filing as a subsidiary (Apache, Cigna, DuPont, Baker Hughes LLC) with different numbers that must not be mixed in.
+# Second batch (2026-12-19), found by the Study 3 data gate (``fundamentals --config config_broad.yaml``): the
+# CIKs and dates are from public records, not from any backtest; a CIK that does not match its name is skipped.
 EXTRA_CIKS: dict[str, list] = {
     "XOM": [34088],
     "BLK": [(1364742, ("BLACKROCK",))],  # BlackRock holding-company reorganisation, Oct 2024
@@ -89,6 +93,23 @@ EXTRA_CIKS: dict[str, list] = {
     "LIN": [(884905, ("PRAXAIR", "LINDE"))],  # Praxair (PX) merged into Linde plc, Oct 2018
     "MDT": [(64670, ("MEDTRONIC",))],  # Medtronic Inc -> Medtronic plc (Covidien), Jan 2015
     "AVGO": [(1649338, ("BROADCOM", "AVAGO")), (1441634, ("AVAGO", "BROADCOM"))],  # Avago -> Broadcom Ltd -> Inc
+    "APA": [(6769, ("APACHE",), "2021-02-28")],  # Apache Corp -> APA Corp holding company, Mar 2021
+    "APO": [(1411494, ("APOLLO",), "2021-12-31")],  # Apollo Global Management LLC -> new Apollo, Jan 2022
+    "BG": [(1144519, ("BUNGE",), "2023-10-31")],  # Bunge Ltd -> Bunge Global SA, Nov 2023
+    "BKR": [(808362, ("BAKER HUGHES",), "2017-06-30")],  # Baker Hughes Inc, merged with GE Oil & Gas, Jul 2017
+    "CI": [(701221, ("CIGNA",), "2018-12-19")],  # Cigna Corp, merged with Express Scripts (new Cigna), Dec 2018
+    "DD": [(30554, ("DU PONT", "DUPONT", "EIDP"), "2017-08-31")],  # E. I. du Pont, merged into DowDuPont, Aug 2017
+    "ETN": [(31277, ("EATON",), "2012-11-30")],  # Eaton Corp (Ohio) -> Eaton plc (Cooper), Nov 2012
+    "EVRG": [(54507, ("WESTAR", "EVERGY"), "2018-06-03")],  # Westar Energy + Great Plains -> Evergy, Jun 2018
+    "ICE": [(1174746, ("INTERCONTINENTAL",), "2013-11-12")],  # old IntercontinentalExchange -> ICE (NYSE), Nov 2013
+    "MRVL": [(1058057, ("MARVELL",), "2021-04-19")],  # Marvell Technology Group Ltd -> Marvell Technology Inc
+    "TPL": [(97517, ("TEXAS PACIFIC",), "2021-01-10")],  # Texas Pacific Land Trust -> Texas Pacific Land Corp
+    "VTRS": [
+        (1623613, ("MYLAN",), "2020-11-15"),  # Mylan N.V. + Upjohn -> Viatris, Nov 2020
+        (69499, ("MYLAN",), "2015-03-31"),  # Mylan Inc, became a subsidiary of Mylan N.V. in Feb 2015
+    ],
+    # The ticker map now points Sysco at a new, still empty holding company; the history is under the old CIK.
+    "SYY": [(96021, ("SYSCO",))],
 }
 SCALE_FACTORS = (1e3, 1e6, 1e-3, 1e-6)
 STALE_DAYS = 550  # a ticker whose newest filing is older than this has stopped reporting
@@ -435,6 +456,11 @@ def ticker_to_cik(ua: str, throttle: _Throttle) -> dict[str, int]:
     return {str(v["ticker"]).upper().replace(".", "-"): int(v["cik_str"]) for v in doc.values()}
 
 
+def _split_entry(entry) -> tuple[int, tuple[str, ...], str | None]:
+    """``(cik, names)`` or ``(cik, names, until)`` -> cik, name fragments, last filing date to keep."""
+    return int(entry[0]), tuple(entry[1]), (str(entry[2]) if len(entry) > 2 else None)
+
+
 def download_facts(
     tickers: list[str],
     cache_dir: str | Path,
@@ -466,14 +492,18 @@ def download_facts(
     for n, tk in enumerate(t for t in todo if t in cik):
         parts = [extract_facts(_get_json(FACTS_URL.format(cik=cik[tk]), ua, throttle) or {})]
         for entry in EXTRA_CIKS.get(tk, []):
-            c, names = (entry, ()) if isinstance(entry, int) else (int(entry[0]), tuple(entry[1]))
+            c, names, until = (entry, (), None) if isinstance(entry, int) else _split_entry(entry)
             doc = _get_json(FACTS_URL.format(cik=c), ua, throttle) or {}
             entity = str(doc.get("entityName", ""))
             if names and not any(n in entity.upper() for n in names):
                 print(f"[edgar] {tk}: NOT merging CIK {c} (SEC entity is {entity!r}, expected one of {names})")
                 continue
             print(f"[edgar] {tk}: merged CIK {c} = {entity!r}") if doc else print(f"[edgar] {tk}: CIK {c} empty")
-            parts.append(extract_facts(doc))
+            old = extract_facts(doc)
+            if until is not None:
+                old = old[old["filed"] <= (pd.Timestamp(until) - pd.Timestamp("1970-01-01")).days]
+            parts.append(old)
+        parts = [x for x in parts if len(x)] or parts[:1]  # concatenating an empty frame is deprecated
         facts = pd.concat(parts, ignore_index=True).drop_duplicates().reset_index(drop=True)
         n_imp = int(facts["filed"][facts["prio"] == IMPLIED_PRIO].nunique()) if len(facts) else 0
         if n_imp:
@@ -621,7 +651,10 @@ def mcap_gaps(md, min_share: float = 0.10) -> list[str]:
     return out
 
 
-SPOT_NAMES = ("AAPL", "MSFT", "JPM", "XOM", "KO", "GOOGL", "DIS", "LIN", "MDT", "AVGO", "BLK", "ABBV")
+SPOT_NAMES = (
+    "AAPL", "MSFT", "JPM", "XOM", "KO", "GOOGL", "DIS", "LIN", "MDT", "AVGO", "BLK", "ABBV",
+    "APA", "BKR", "CI", "DD", "ETN", "ICE",
+)  # fmt: skip
 
 
 def spot_check(md, names: tuple[str, ...] = SPOT_NAMES) -> str:
