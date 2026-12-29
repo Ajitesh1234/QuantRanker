@@ -1,10 +1,35 @@
 {
   "n_recorded": 9,
-  "n_settled": 0,
+  "n_settled": 1,
   "n_other_config": 0,
   "horizon_days": 10,
-  "n_independent": 0,
-  "verdict": "no settled books yet",
+  "first_signal": "2026-12-11",
+  "last_signal": "2026-12-11",
+  "n_independent": 1,
+  "mean_gross_bps": -8.374313484745738,
+  "mean_net_bps": -23.870221262523515,
+  "mean_net_bps_independent": -23.870221262523515,
+  "t_net_independent": NaN,
+  "t_net_test": NaN,
+  "hit_rate": 0.0,
+  "mean_ic": 0.07513837887806539,
+  "t_ic_independent": NaN,
+  "chain_net": -0.002387022126252303,
+  "chain_market": 0.0480839880825501,
+  "worst_book": -0.0023870221262523514,
+  "n_missing_positions": 0,
+  "variants": {
+    "long_only_top10": {
+      "net_bps": 416.6323020915707,
+      "excess_bps": -64.20757873393107,
+      "t_excess": NaN
+    },
+    "long_short_quintile": {
+      "net_bps": 7.982056799720278,
+      "t_net": NaN
+    }
+  },
+  "verdict": "too early: 1 of 50 independent books needed before this means anything",
   "n_coarse_days": 4,
   "coarse_dates": [
     "2026-12-16",
